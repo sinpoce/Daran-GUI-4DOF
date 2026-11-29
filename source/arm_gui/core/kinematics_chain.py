@@ -1,54 +1,102 @@
 # -*- coding: utf-8 -*-
-"""Validated four-axis physical-chain kinematics.
+"""Validated four-axis physical-chain kinematics (CNC nominal links + dual gripper modes).
 
 This module contains the standard-DH chain used by the controller,
 calibration solver and Cartesian motion interface.
 
 Frame/convention
 ----------------
-``base_to_j4`` returns ``T_base_j4`` (J4 frame expressed in the DH base frame).
-The four standard-DH angles are the *total* angles used by each DH row; there
-is no separate O3 term.  Translation is returned in metres.
-
-The tool is not centred on the planar arm.  The often-quoted 82.4 mm is the
-axis component measured from a CAD marker, not from the standard ``d4=0`` DH
-origin.  Projecting the assembly onto the common-normal DH origin gives a
-59.4 mm pitch-axis component.  Ignoring it still produces an approximately
-6 cm lateral task-space error, so the TCP is represented as a full 3-D vector.
+* Motor 0° reference is skyward upright: ``DH_REFERENCE_DEG = (0.0, 90.0, 0.0, 0.0)``,
+  with ``MOTOR_SIGNS = (1.0, 1.0, -1.0, 1.0)``.
+* ``base_to_j4`` returns ``T_base_j4`` (J4 frame expressed in the shoulder-origin
+  DH base frame, where Z_model = 0 is at the J2 axis height and ``Z0_WORLD_MM = 267.9``
+  gives height above the table).
+* Link lengths follow exact CNC drawing bore-to-bore dimensions:
+  ``A1_MM = 0.0``, ``A2_MM = 224.0``, ``A3_MM = 224.0``.
+* Supports two selectable end-effector modes with dedicated TCP vectors,
+  joint soft limits, and 3-D self-collision checks:
+  1) ``"none"``    — No Gripper (J4 wrist flange centre only)
+  2) ``"ps_cafr"`` — 同轴行星涡旋自锁_三指手性超材料夹爪 (PS-CAFR 3-finger metamaterial gripper)
 """
 from __future__ import annotations
 
 import math
-from typing import Iterable, List, Sequence, Tuple
+from typing import Dict, Iterable, List, Sequence, Tuple
 
 import numpy as np
 
 
-# Corrected SolidWorks/CAD parallel-axis distances, validated by the current
-# multi-point touch and commanded holdout tests.
-A1_MM = -1.824
-A2_MM = 227.452
-A3_MM = 224.984
+# Exact CNC SolidWorks/CAD bore-to-bore link lengths (mm).
+A1_MM = 0.0
+A2_MM = 224.0
+A3_MM = 224.0
 
-# Motor readings at the mechanically upright reference and the corresponding
-# total standard-DH angles.  The J2/J3 signs were checked by real +/-3 deg moves.
-MOTOR_REFERENCE_DEG = (-0.001, -0.104, -0.219, 0.001)
+# Motor readings at the mechanically upright skyward 0° reference and the
+# corresponding total standard-DH angles.
+MOTOR_REFERENCE_DEG = (0.0, 0.0, 0.0, 0.0)
 DH_REFERENCE_DEG = (0.0, 90.0, 0.0, 0.0)
 MOTOR_SIGNS = (1.0, 1.0, -1.0, 1.0)
 
-# J4-frame vector to the centre between the fingertip ends.  Local +X is the
-# tool/fingertip direction and local +Z is the J4 pitch-axis direction.  This
-# uses the standard d4=0 common-normal origin; it must not be replaced by the
-# 82.383 mm axial component measured from the separate URDF/CAD marker p4.
-CAD_TCP_J4_MM = np.array([198.133299, 0.484470, 59.404655], dtype=float)
+# End-effector mode identifiers
+GRIPPER_MODE_NONE = "none"
+GRIPPER_MODE_PS_CAFR = "ps_cafr"
 
-# Real controller/config soft limits (motor angles, degrees).
-DEFAULT_MOTOR_LIMITS = (
-    (-160.0, 160.0),
-    (-90.0, 129.0),
-    (-144.0, 175.0),
-    (-720.0, 720.0),
-)
+# Exact J4-frame TCP vectors [lx, ly, lz] in mm (local +X = tool forward,
+# local +Z = J4 pitch axis = -Y_base at q1=0, total lateral offset = 59.40 mm):
+#   - Flange-only ("none"): A4_FLANGE = 29.00 mm, lateral = 59.40 mm
+#   - PS-CAFR Gripper ("ps_cafr"): 29.00 + 111.50 (nominal 3-8 cm pad centre) = 140.50 mm
+#     (distal fingertip apex is at 29.00 + 147.50 = 176.50 mm)
+FLANGE_TCP_J4_MM = np.array([29.0, 0.0, 59.4], dtype=float)
+PS_CAFR_TCP_J4_MM = np.array([140.5, 0.0, 59.4], dtype=float)
+CAD_TCP_J4_MM = PS_CAFR_TCP_J4_MM.copy()
+
+# Mode-specific raw motor soft limits (degrees around skyward 0°):
+#   1) "none" (No Gripper / Bare J4 Wrist Flange):
+#      - J1: [-165, +165]° (base trunk harness protection)
+#      - J2: [-122, +122]° (477 mm bare-flange straight-arm table touch is ±124.2°)
+#      - J3: [-155, +155]° (J4 cup R=38.5 mm contacts J2/Link1 R=45 mm at ±158.1°)
+#      - J4: [-360, +360]° (Link4 clears Link3 by 6.9 mm laterally; no gripper cable)
+#   2) "ps_cafr" (同轴行星涡旋自锁_三指手性超材料夹爪, Ø121 mm × 147.5 mm):
+#      - J1: [-160, +160]° (trunk + gripper CAN/power harness protection)
+#      - J2: [-112, +112]° (624.5 mm fingertip straight-arm table touch is ±115.4°)
+#      - J3: [-145, +145]° (prevents Ø121 mm gripper body folding into Link2/J2)
+#      - J4: [-128, +128]° (Ø121 mm front bridge contacts forearm Link3 at ±134.6° + PDA-01 cable protection)
+MOTOR_LIMITS_BY_MODE: Dict[str, Tuple[Tuple[float, float], ...]] = {
+    GRIPPER_MODE_NONE: (
+        (-165.0, 165.0),
+        (-122.0, 122.0),
+        (-155.0, 155.0),
+        (-360.0, 360.0),
+    ),
+    GRIPPER_MODE_PS_CAFR: (
+        (-160.0, 160.0),
+        (-112.0, 112.0),
+        (-145.0, 145.0),
+        (-128.0, 128.0),
+    ),
+}
+
+TCP_BY_MODE: Dict[str, np.ndarray] = {
+    GRIPPER_MODE_NONE: FLANGE_TCP_J4_MM,
+    GRIPPER_MODE_PS_CAFR: PS_CAFR_TCP_J4_MM,
+}
+
+# Default motor limits correspond to the active PS-CAFR gripper mode.
+DEFAULT_MOTOR_LIMITS = MOTOR_LIMITS_BY_MODE[GRIPPER_MODE_PS_CAFR]
+
+
+def normalize_gripper_mode(mode: str | None) -> str:
+    if mode == GRIPPER_MODE_NONE:
+        return GRIPPER_MODE_NONE
+    return GRIPPER_MODE_PS_CAFR
+
+
+def mode_motor_limits(mode: str | None) -> Tuple[Tuple[float, float], ...]:
+    return MOTOR_LIMITS_BY_MODE[normalize_gripper_mode(mode)]
+
+
+def mode_tcp_j4_mm(mode: str | None) -> np.ndarray:
+    return TCP_BY_MODE[normalize_gripper_mode(mode)].copy()
 
 
 def _wrap180(angle_deg: float) -> float:
@@ -146,27 +194,54 @@ def within_motor_limits(
     )
 
 
+def has_ps_cafr_self_collision(motor_deg: Sequence[float]) -> bool:
+    """Check coupled (J3, J4) 3-D self-collision of the PS-CAFR gripper against Link2/J2.
+
+    Because the PS-CAFR gripper spans Y_arm in [-119.9, +1.1] mm, it shares the
+    same lateral plane as Link2 (Y_arm in [-92.5, -49.5] mm).  Simultaneously
+    folding both J3 and J4 inward toward Link2 can bring the Ø121 mm housing or
+    176.5 mm fingers into Link2 even when individual J3/J4 angles are in range.
+    """
+    _, _, q3_deg, q4_deg = motor_to_dh(motor_deg)
+    q3 = math.radians(q3_deg)
+    q34 = math.radians(q3_deg + q4_deg)
+    jx = A2_MM + A3_MM * math.cos(q3)
+    jy = A3_MM * math.sin(q3)
+    for u_mm, r_grip in (
+        (75.0, 60.5),
+        (100.5, 60.5),
+        (140.0, 52.0),
+        (176.5, 48.0),
+    ):
+        cx = jx + u_mm * math.cos(q34)
+        cy = jy + u_mm * math.sin(q34)
+        if math.hypot(cx, cy) < 45.0 + r_grip + 3.0:
+            return True
+        if 35.0 <= cx <= 189.0 and abs(cy) < 26.0 + r_grip + 3.0:
+            return True
+    return False
+
+
 def ik_tcp_all(
     xyz_base_mm: Sequence[float],
     pitch_deg: float,
     *,
     tcp_j4_mm: Sequence[float] = CAD_TCP_J4_MM,
     motor_limits: Sequence[Tuple[float, float]] = DEFAULT_MOTOR_LIMITS,
+    gripper_mode: str | None = None,
     tolerance_mm: float = 1e-5,
 ) -> List[List[float]]:
-    """Solve the four-axis task ``(x, y, z, pitch)`` for all valid branches.
-
-    A full 6-D tool orientation is not controllable by this four-axis arm.
-    ``pitch_deg`` fixes the tool +X direction in the arm plane.  The non-zero
-    J4-axis component of ``tcp_j4_mm`` is handled analytically and therefore
-    also changes the required J1 yaw.
-    """
+    """Solve the four-axis task ``(x, y, z, pitch)`` for all valid branches."""
     x, y, z = np.asarray(xyz_base_mm, dtype=float).reshape(3)
     lx, ly, lz = np.asarray(tcp_j4_mm, dtype=float).reshape(3)
     rho = math.hypot(x, y)
     if rho + 1e-9 < abs(lz):
         return []
 
+    check_ps_cafr = (
+        gripper_mode == GRIPPER_MODE_PS_CAFR
+        or (gripper_mode is None and lx > 80.0)
+    )
     signed_radial_abs = math.sqrt(max(0.0, rho * rho - lz * lz))
     pitch = math.radians(float(pitch_deg))
     tool_radial = lx * math.cos(pitch) - ly * math.sin(pitch)
@@ -199,6 +274,8 @@ def ik_tcp_all(
             motor = dh_to_motor(dh_angles)
             if not within_motor_limits(motor, motor_limits):
                 continue
+            if check_ps_cafr and has_ps_cafr_self_collision(motor):
+                continue
             if np.linalg.norm(tcp_base_mm(motor, tcp_j4_mm) - [x, y, z]) > tolerance_mm:
                 continue
             candidates.append(motor)
@@ -212,6 +289,7 @@ def ik_tcp(
     current_motor_deg: Sequence[float] | None = None,
     tcp_j4_mm: Sequence[float] = CAD_TCP_J4_MM,
     motor_limits: Sequence[Tuple[float, float]] = DEFAULT_MOTOR_LIMITS,
+    gripper_mode: str | None = None,
 ) -> List[float] | None:
     """Return the valid IK branch closest to ``current_motor_deg``."""
     candidates = ik_tcp_all(
@@ -219,6 +297,7 @@ def ik_tcp(
         pitch_deg,
         tcp_j4_mm=tcp_j4_mm,
         motor_limits=motor_limits,
+        gripper_mode=gripper_mode,
     )
     if not candidates:
         return None
@@ -229,7 +308,6 @@ def ik_tcp(
     def score(motor: Iterable[float]) -> float:
         delta = np.asarray(list(motor), dtype=float) - current
         delta[0] = _wrap180(delta[0])
-        # Prefer the nearby elbow branch; J4 is less collision-critical.
         return float(abs(delta[0]) + 1.2 * abs(delta[1])
                      + 1.2 * abs(delta[2]) + 0.3 * abs(delta[3]))
 

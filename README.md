@@ -27,8 +27,9 @@ Daran-GUI-4DOF/
 │  │  │  ├─ can_backend.py              # USB-CAN 串口后端、轮询、运动命令和急停
 │  │  │  ├─ config.py                   # JSON 配置读取、默认值和持久化
 │  │  │  ├─ state.py                    # J1–J4 遥测状态数据结构
-│  │  │  ├─ kinematics.py               # 四轴 FK/IK、角度映射和 TCP 位姿
-│  │  │  ├─ kinematics_chain.py         # 运动学链和雅可比相关计算
+│  │  │  ├─ kinematics.py               # 四轴双模式 FK/IK、朝天零位映射和 TCP 位姿
+│  │  │  ├─ kinematics_chain.py         # CNC 0/224/224 运动学链、双模式限位与干涉检测
+│  │  │  ├─ urdf_model.py               # 双模式 URDF XML 与轻量化 STL 三维加载求解器
 │  │  │  ├─ calibration.py              # RGB-D/IMU 标定采集与数值质量检查
 │  │  │  ├─ target3d.py                 # 三维标定板模型和角点定义
 │  │  │  ├─ anchor_fusion.py             # 多平面锚点融合和位姿优化
@@ -38,8 +39,9 @@ Daran-GUI-4DOF/
 │  │  ├─ ui/                            # PySide6 界面层
 │  │  │  ├─ main_window.py              # 主窗口、菜单、连接生命周期和全局急停
 │  │  │  ├─ connection_panel.py         # CAN 端口、波特率和连接控制
-│  │  │  ├─ joint_panel.py              # J1–J4 目标角度、点动、锁定/释放
-│  │  │  ├─ telemetry_panel.py          # 电压、电流、在线关节和 TCP 位姿显示
+│  │  │  ├─ joint_panel.py              # J1–J4 控制、末端夹爪模式切换与三维 URDF 入口
+│  │  │  ├─ urdf_viewer_dialog.py       # 内置零依赖三维 URDF 实时预览与正运动学核验
+│  │  │  ├─ telemetry_panel.py          # 电压、电流、在线关节和双模式 TCP 位姿显示
 │  │  │  ├─ camera_panel.py             # D435i RGB/深度/IR 画面
 │  │  │  ├─ calibration_dialog.py       # 三维手眼标定和标定点测试页面
 │  │  │  ├─ point_recorder_dialog.py    # Manual Point Recorder 手动点位记录
@@ -50,6 +52,11 @@ Daran-GUI-4DOF/
 │  │  └─ vendor/drempower/              # DrEmpower 厂商 CAN/串口协议库
 │  │     ├─ DrEmpower.py                # 电机读写、角度命令、状态和急停协议
 │  │     └─ parameter_interface.py      # 厂商参数接口
+│  │
+│  ├─ urdf/                             # 双末端模式 URDF 模型与轻量化 STL 网格
+│  │  ├─ daran_4dof_ps_cafr.urdf        # 同轴行星涡旋自锁_三指手性超材料夹爪模式 URDF
+│  │  ├─ daran_4dof_no_gripper.urdf     # 无夹爪模式（仅腕部法兰）URDF
+│  │  └─ meshes/                        # CNC 臂体与三指超材料夹爪二进制 STL 网格
 │  │
 │  └─ calibration/target/                # 随 GUI 发布的只读标定资源
 │     ├─ target_model.json              # 三维标定板 CAD/实测角点模型
@@ -144,7 +151,18 @@ dist/ArmGUI.exe
 5. 检查重投影、深度、重力和雅可比条件数。
 6. 保存结果后使用 Test Points 做独立验证。
 
-## 7. 安全注意事项
+## 7. 双末端夹爪模式、软限位与内置三维 URDF 模型
+
+GUI 原生采用**朝天电机零位**（`m = [0°, 0°, 0°, 0°]` 竖直向上，`Z0_WORLD = 267.9 mm`，CNC 孔距 `0 / 224.0 / 224.0 mm`），并在主界面底部 **夹爪模式 / Gripper Mode** 栏支持一键切换两种末端构型，自动联动更新正/逆运动学 TCP、关节防撞软限位以及 `source/urdf/` 下的对应 URDF 模型：
+
+| 模式标识 | 模式名称 | URDF 文件 | `J4` 坐标系 TCP `[lx, ly, lz]` (mm) | 软限位 `J1 / J2 / J3 / J4` |
+| :---: | :--- | :--- | :---: | :---: |
+| **`ps_cafr`** | 同轴行星涡旋自锁_三指手性超材料夹爪 | `source/urdf/daran_4dof_ps_cafr.urdf` | `[140.5, 0.0, 59.4]` | `±160° / ±112° / ±145° / ±128°` |
+| **`none`** | 无夹爪模式（仅腕部法兰） | `source/urdf/daran_4dof_no_gripper.urdf` | `[29.0, 0.0, 59.4]` | `±165° / ±122° / ±155° / ±360°` |
+
+点击主界面底部的 **三维 URDF / 3D URDF** 按钮（或菜单栏 `菜单 -> 三维 URDF 预览…`）即可打开内置实时三维 URDF 机械臂预览与正运动学核验窗口。
+
+## 8. 安全注意事项
 
 - 机械臂首次连接后先确认关节角度和软限位。
 - 执行运动前清空工作空间，并保持手能够触发 E-STOP。

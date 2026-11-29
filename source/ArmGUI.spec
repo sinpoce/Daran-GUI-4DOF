@@ -80,6 +80,18 @@ for _pdf in (os.path.join('target', 'strips_A4.pdf'),):
     if os.path.exists(os.path.join(ROOT, _p)):
         datas.append((_p, os.path.join('calibration', 'target')))
 
+# 双模式 URDF 模型与轻量化 STL 网格（~1.6MB）：供内置三维 URDF 预览使用
+_urdf_dir = 'urdf'
+if os.path.isdir(os.path.join(ROOT, _urdf_dir)):
+    for _fn in os.listdir(os.path.join(ROOT, _urdf_dir)):
+        if _fn.endswith(('.urdf', '.md')):
+            datas.append((os.path.join(_urdf_dir, _fn), _urdf_dir))
+    _mesh_dir = os.path.join(_urdf_dir, 'meshes')
+    if os.path.isdir(os.path.join(ROOT, _mesh_dir)):
+        for _fn in os.listdir(os.path.join(ROOT, _mesh_dir)):
+            if _fn.endswith('.stl'):
+                datas.append((os.path.join(_mesh_dir, _fn), _mesh_dir))
+
 # ---- pyrealsense2 的原生 DLL（PyInstaller 自动探测经常漏）----
 binaries = []
 try:

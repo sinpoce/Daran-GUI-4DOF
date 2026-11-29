@@ -1,0 +1,311 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- daran_4dof_ps_cafr: Daran 4-DOF CNC Robotic Arm (Skyward 0 deg Motor Reference) -->
+<!-- End-Effector Mode: PS-CAFR Coaxial Planetary-Scroll 3-Finger Metamaterial Gripper -->
+<!-- Joint angles q1..q4 [rad] map 1:1 to GUI raw motor angles m1..m4 [deg * pi/180]; q=[0,0,0,0] is straight skyward! -->
+<robot name="daran_4dof_ps_cafr">
+
+  <material name="cnc_silver"><color rgba="0.76 0.79 0.83 1.0"/></material>
+  <material name="hsa_gunmetal"><color rgba="0.24 0.27 0.31 1.0"/></material>
+  <material name="palm_titanium"><color rgba="0.66 0.71 0.78 1.0"/></material>
+  <material name="scroll_bronze"><color rgba="0.82 0.48 0.22 1.0"/></material>
+  <material name="chiral_cobalt"><color rgba="0.15 0.42 0.84 1.0"/></material>
+
+  <!-- World table plane (Z_world = 0); base bottom sits at Z = +0.0639 m so J2 shoulder is Z_world = 0.2679 m (267.9 mm) -->
+  <link name="world"/>
+  <joint name="world_to_base" type="fixed">
+    <parent link="world"/>
+    <child link="base_link"/>
+    <origin xyz="0.000000 0.000000 0.063900" rpy="0 0 0"/>
+  </joint>
+
+  <!-- Shoulder-level DH reference frame (Z_model = 0 in Daran-GUI-4DOF, 0.2040 m above base_link bottom) -->
+  <link name="dh_base_link"/>
+  <joint name="base_to_dh_origin" type="fixed">
+    <parent link="base_link"/>
+    <child link="dh_base_link"/>
+    <origin xyz="0.000000 0.000000 0.204000" rpy="0 0 0"/>
+  </joint>
+
+  <link name="base_link">
+    <inertial>
+      <origin xyz="-0.0002 0.0041 0.0582" rpy="0 0 0"/>
+      <mass value="0.916320"/>
+      <inertia ixx="0.002950" ixy="0.0" ixz="0.0" iyy="0.002880" iyz="0.0" izz="0.003120"/>
+    </inertial>
+    <visual>
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+      <geometry><mesh filename="meshes/base_link.stl" scale="1 1 1"/></geometry>
+      <material name="cnc_silver"/>
+    </visual>
+    <collision>
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+      <geometry><mesh filename="meshes/base_link.stl" scale="1 1 1"/></geometry>
+    </collision>
+  </link>
+
+  <link name="link1">
+    <inertial>
+      <origin xyz="0.0000 -0.0215 0.0428" rpy="0 0 0"/>
+      <mass value="0.718450"/>
+      <inertia ixx="0.001420" ixy="0.0" ixz="0.0" iyy="0.001280" iyz="0.0" izz="0.001150"/>
+    </inertial>
+    <visual>
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+      <geometry><mesh filename="meshes/link1.stl" scale="1 1 1"/></geometry>
+      <material name="hsa_gunmetal"/>
+    </visual>
+    <collision>
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+      <geometry><mesh filename="meshes/link1.stl" scale="1 1 1"/></geometry>
+    </collision>
+  </link>
+
+  <link name="link2">
+    <inertial>
+      <origin xyz="0.1485 0.0000 -0.0165" rpy="0 0 0"/>
+      <mass value="0.892100"/>
+      <inertia ixx="0.000950" ixy="0.0" ixz="0.0" iyy="0.006850" iyz="0.0" izz="0.006920"/>
+    </inertial>
+    <visual>
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+      <geometry><mesh filename="meshes/link2.stl" scale="1 1 1"/></geometry>
+      <material name="cnc_silver"/>
+    </visual>
+    <collision>
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+      <geometry><mesh filename="meshes/link2.stl" scale="1 1 1"/></geometry>
+    </collision>
+  </link>
+
+  <link name="link3">
+    <inertial>
+      <origin xyz="0.1320 0.0000 -0.0120" rpy="0 0 0"/>
+      <mass value="0.446800"/>
+      <inertia ixx="0.000420" ixy="0.0" ixz="0.0" iyy="0.003180" iyz="0.0" izz="0.003240"/>
+    </inertial>
+    <visual>
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+      <geometry><mesh filename="meshes/link3.stl" scale="1 1 1"/></geometry>
+      <material name="cnc_silver"/>
+    </visual>
+    <collision>
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+      <geometry><mesh filename="meshes/link3.stl" scale="1 1 1"/></geometry>
+    </collision>
+  </link>
+
+  <link name="link4">
+    <inertial>
+      <origin xyz="0.0165 0.0000 0.0245" rpy="0 0 0"/>
+      <mass value="0.088500"/>
+      <inertia ixx="0.000060" ixy="0.0" ixz="0.0" iyy="0.000070" iyz="0.0" izz="0.000050"/>
+    </inertial>
+    <visual>
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+      <geometry><mesh filename="meshes/link4.stl" scale="1 1 1"/></geometry>
+      <material name="cnc_silver"/>
+    </visual>
+    <collision>
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+      <geometry><mesh filename="meshes/link4.stl" scale="1 1 1"/></geometry>
+    </collision>
+  </link>
+
+  <link name="flange_link"/>
+  <link name="tcp_link"/>
+
+  <!-- J1 Base Yaw: [-160, +160] deg -->
+  <joint name="joint1" type="revolute">
+    <parent link="base_link"/>
+    <child link="link1"/>
+    <origin xyz="0.000000 0.000000 0.149000" rpy="0.000000 0.000000 0.000000"/>
+    <axis xyz="0 0 1"/>
+    <limit lower="-2.792527" upper="2.792527" effort="68.0" velocity="3.1416"/>
+    <dynamics damping="0.5" friction="0.2"/>
+  </joint>
+
+  <!-- J2 Shoulder Pitch (Skyward 0 deg = +90 deg DH): [-112, +112] deg -->
+  <joint name="joint2" type="revolute">
+    <parent link="link1"/>
+    <child link="link2"/>
+    <origin xyz="0.000000 -0.049500 0.055000" rpy="1.57079633 -1.57079633 0.00000000"/>
+    <axis xyz="0 0 1"/>
+    <limit lower="-1.954769" upper="1.954769" effort="68.0" velocity="3.1416"/>
+    <dynamics damping="0.5" friction="0.2"/>
+  </joint>
+
+  <!-- J3 Elbow Pitch (CNC A2 = 224.0 mm, MOTOR_SIGN = -1 -> axis 0 0 -1): [-145, +145] deg -->
+  <joint name="joint3" type="revolute">
+    <parent link="link2"/>
+    <child link="link3"/>
+    <origin xyz="0.224000 0.000000 -0.042000" rpy="0.000000 0.000000 0.000000"/>
+    <axis xyz="0 0 -1"/>
+    <limit lower="-2.530727" upper="2.530727" effort="68.0" velocity="3.1416"/>
+    <dynamics damping="0.4" friction="0.15"/>
+  </joint>
+
+  <!-- J4 Wrist Pitch (CNC A3 = 224.0 mm): [-128, +128] deg -->
+  <joint name="joint4" type="revolute">
+    <parent link="link3"/>
+    <child link="link4"/>
+    <origin xyz="0.224000 0.000000 0.006900" rpy="0.000000 0.000000 0.000000"/>
+    <axis xyz="0 0 1"/>
+    <limit lower="-2.234021" upper="2.234021" effort="24.0" velocity="4.7124"/>
+    <dynamics damping="0.2" friction="0.08"/>
+  </joint>
+
+  <!-- J4 Wrist Mounting Flange (29.0 mm forward, +59.4 mm cumulative lateral offset from J1) -->
+  <joint name="flange_joint" type="fixed">
+    <parent link="link4"/>
+    <child link="flange_link"/>
+    <origin xyz="0.029000 0.000000 0.045000" rpy="-1.57079633 0.00000000 -1.57079633"/>
+  </joint>
+
+  <link name="ps_cafr_palm_link">
+    <inertial>
+      <origin xyz="0.0000 0.0000 0.0365" rpy="0 0 0"/>
+      <mass value="0.362000"/>
+      <inertia ixx="0.000480" ixy="0.0" ixz="0.0" iyy="0.000480" iyz="0.0" izz="0.000560"/>
+    </inertial>
+    <visual>
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+      <geometry><mesh filename="meshes/ps_cafr_palm_link.stl" scale="1 1 1"/></geometry>
+      <material name="palm_titanium"/>
+    </visual>
+    <collision>
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+      <geometry><mesh filename="meshes/ps_cafr_palm_link.stl" scale="1 1 1"/></geometry>
+    </collision>
+  </link>
+
+  <link name="ps_cafr_scroll_link">
+    <inertial>
+      <origin xyz="0.0000 0.0000 0.0071" rpy="0 0 0"/>
+      <mass value="0.052400"/>
+      <inertia ixx="0.000040" ixy="0.0" ixz="0.0" iyy="0.000040" iyz="0.0" izz="0.000070"/>
+    </inertial>
+    <visual>
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+      <geometry><mesh filename="meshes/ps_cafr_scroll_link.stl" scale="1 1 1"/></geometry>
+      <material name="scroll_bronze"/>
+    </visual>
+    <collision>
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+      <geometry><mesh filename="meshes/ps_cafr_scroll_link.stl" scale="1 1 1"/></geometry>
+    </collision>
+  </link>
+
+  <link name="ps_cafr_finger_1_link">
+    <inertial>
+      <origin xyz="-0.0025 0.0000 0.0410" rpy="0 0 0"/>
+      <mass value="0.023800"/>
+      <inertia ixx="0.000020" ixy="0.0" ixz="0.0" iyy="0.000020" iyz="0.0" izz="0.000010"/>
+    </inertial>
+    <visual>
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+      <geometry><mesh filename="meshes/ps_cafr_finger_link.stl" scale="1 1 1"/></geometry>
+      <material name="chiral_cobalt"/>
+    </visual>
+    <collision>
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+      <geometry><mesh filename="meshes/ps_cafr_finger_link.stl" scale="1 1 1"/></geometry>
+    </collision>
+  </link>
+
+  <link name="ps_cafr_finger_2_link">
+    <inertial>
+      <origin xyz="-0.0025 0.0000 0.0410" rpy="0 0 0"/>
+      <mass value="0.023800"/>
+      <inertia ixx="0.000020" ixy="0.0" ixz="0.0" iyy="0.000020" iyz="0.0" izz="0.000010"/>
+    </inertial>
+    <visual>
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+      <geometry><mesh filename="meshes/ps_cafr_finger_link.stl" scale="1 1 1"/></geometry>
+      <material name="chiral_cobalt"/>
+    </visual>
+    <collision>
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+      <geometry><mesh filename="meshes/ps_cafr_finger_link.stl" scale="1 1 1"/></geometry>
+    </collision>
+  </link>
+
+  <link name="ps_cafr_finger_3_link">
+    <inertial>
+      <origin xyz="-0.0025 0.0000 0.0410" rpy="0 0 0"/>
+      <mass value="0.023800"/>
+      <inertia ixx="0.000020" ixy="0.0" ixz="0.0" iyy="0.000020" iyz="0.0" izz="0.000010"/>
+    </inertial>
+    <visual>
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+      <geometry><mesh filename="meshes/ps_cafr_finger_link.stl" scale="1 1 1"/></geometry>
+      <material name="chiral_cobalt"/>
+    </visual>
+    <collision>
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+      <geometry><mesh filename="meshes/ps_cafr_finger_link.stl" scale="1 1 1"/></geometry>
+    </collision>
+  </link>
+
+  <link name="fingertip_apex_link"/>
+
+  <!-- Coaxial PS-CAFR Gripper Palm Mount (+Z_palm = outward tool axis) -->
+  <joint name="ps_cafr_palm_joint" type="fixed">
+    <parent link="flange_link"/>
+    <child link="ps_cafr_palm_link"/>
+    <origin xyz="0.000000 0.000000 0.000000" rpy="0.000000 0.000000 1.57079633"/>
+  </joint>
+
+  <!-- Scroll Disc Joint: q_scroll = motor_rad / 3.0 in [0, 4.712389] rad (0 deg = closed zero, 810 deg motor = 270 deg scroll open) -->
+  <joint name="gripper_scroll_joint" type="revolute">
+    <parent link="ps_cafr_palm_link"/>
+    <child link="ps_cafr_scroll_link"/>
+    <origin xyz="0.000000 0.000000 0.048800" rpy="0 0 0"/>
+    <axis xyz="0 0 1"/>
+    <limit lower="0.000000" upper="4.712389" effort="12.0" velocity="3.1416"/>
+  </joint>
+
+  <!-- Radial Dovetail Finger #1 (0 deg): translates from r=19.5 mm (closed) to r=45.5 mm (open) -->
+  <joint name="gripper_finger_1_joint" type="prismatic">
+    <parent link="ps_cafr_palm_link"/>
+    <child link="ps_cafr_finger_1_link"/>
+    <origin xyz="0.019500 0.000000 0.059400" rpy="0.000000 0.000000 0.00000000"/>
+    <axis xyz="1 0 0"/>
+    <limit lower="0.000000" upper="0.026000" effort="35.0" velocity="0.0800"/>
+    <mimic joint="gripper_scroll_joint" multiplier="0.00551737" offset="0.0"/>
+  </joint>
+
+  <!-- Radial Dovetail Finger #2 (120 deg): translates from r=19.5 mm (closed) to r=45.5 mm (open) -->
+  <joint name="gripper_finger_2_joint" type="prismatic">
+    <parent link="ps_cafr_palm_link"/>
+    <child link="ps_cafr_finger_2_link"/>
+    <origin xyz="-0.009750 0.016887 0.059400" rpy="0.000000 0.000000 2.09439510"/>
+    <axis xyz="1 0 0"/>
+    <limit lower="0.000000" upper="0.026000" effort="35.0" velocity="0.0800"/>
+    <mimic joint="gripper_scroll_joint" multiplier="0.00551737" offset="0.0"/>
+  </joint>
+
+  <!-- Radial Dovetail Finger #3 (240 deg): translates from r=19.5 mm (closed) to r=45.5 mm (open) -->
+  <joint name="gripper_finger_3_joint" type="prismatic">
+    <parent link="ps_cafr_palm_link"/>
+    <child link="ps_cafr_finger_3_link"/>
+    <origin xyz="-0.009750 -0.016887 0.059400" rpy="0.000000 0.000000 4.18879020"/>
+    <axis xyz="1 0 0"/>
+    <limit lower="0.000000" upper="0.026000" effort="35.0" velocity="0.0800"/>
+    <mimic joint="gripper_scroll_joint" multiplier="0.00551737" offset="0.0"/>
+  </joint>
+
+  <!-- Nominal 3-8 cm Grasp Center TCP: 111.5 mm ahead of flange -> TCP_J4 = [140.5, 0.0, 59.4] mm -->
+  <joint name="tcp_joint" type="fixed">
+    <parent link="ps_cafr_palm_link"/>
+    <child link="tcp_link"/>
+    <origin xyz="0.000000 0.000000 0.111500" rpy="0 0 0"/>
+  </joint>
+
+  <!-- Distal Fingertip Apex Frame: 147.5 mm ahead of flange -> [176.5, 0.0, 59.4] mm from J4 -->
+  <joint name="fingertip_apex_joint" type="fixed">
+    <parent link="ps_cafr_palm_link"/>
+    <child link="fingertip_apex_link"/>
+    <origin xyz="0.000000 0.000000 0.147500" rpy="0 0 0"/>
+  </joint>
+
+</robot>

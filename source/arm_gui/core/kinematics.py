@@ -1,17 +1,19 @@
 # -*- coding: utf-8 -*-
 """Official GUI kinematics for the four-axis arm.
 
-The standard-DH chain, motor mapping and calibrated nail TCP in this module
-are shared by FK display, Cartesian IK and hand-eye calibration.
+Supports live switching between:
+  * ``"none"``    — 无夹爪模式 (bare J4 wrist flange TCP & wide collision-free limits)
+  * ``"ps_cafr"`` — 同轴行星涡旋自锁_三指手性超材料夹爪 (coaxial 3-finger metamaterial gripper TCP & limits)
 """
 from __future__ import annotations
 
 import math
-from typing import List, Sequence, Tuple
+from typing import Dict, List, Sequence, Tuple
 
 import numpy as np
 
 from . import kinematics_chain as _chain
+from .urdf_model import URDF_FILENAME_BY_MODE, get_urdf_path
 
 
 A1 = _chain.A1_MM
@@ -21,20 +23,66 @@ O3 = 0.0
 VERTICAL_PITCH_DEG = -90.0
 Z0_WORLD_MM: float | None = 267.9
 
-CAD_TCP_J4_MM = _chain.CAD_TCP_J4_MM.copy()
-CALIBRATED_TCP_J4_MM = np.array(
-    [227.1253439, -3.13393955, 98.95586891],
-    dtype=float,
-)
-TCP_J4_MM = CALIBRATED_TCP_J4_MM.copy()
+GRIPPER_MODE_NONE = _chain.GRIPPER_MODE_NONE
+GRIPPER_MODE_PS_CAFR = _chain.GRIPPER_MODE_PS_CAFR
+GRIPPER_MODES = (GRIPPER_MODE_NONE, GRIPPER_MODE_PS_CAFR)
+
+FLANGE_TCP_J4_MM = _chain.FLANGE_TCP_J4_MM.copy()
+PS_CAFR_TCP_J4_MM = _chain.PS_CAFR_TCP_J4_MM.copy()
+CAD_TCP_J4_MM = PS_CAFR_TCP_J4_MM.copy()
+CALIBRATED_TCP_J4_MM = PS_CAFR_TCP_J4_MM.copy()
+
+_ACTIVE_GRIPPER_MODE: str = GRIPPER_MODE_PS_CAFR
+TCP_J4_MM: np.ndarray = _chain.mode_tcp_j4_mm(_ACTIVE_GRIPPER_MODE)
+ACTIVE_MOTOR_LIMITS: Tuple[Tuple[float, float], ...] = _chain.mode_motor_limits(_ACTIVE_GRIPPER_MODE)
+L_TOOL_MM: float = float(math.hypot(TCP_J4_MM[0], TCP_J4_MM[1]))
+MODEL_LIMITS: Dict[int, Tuple[float, float]] = {}
+
 TCP_STATUS = (
-    "official nail TCP from current-target RGB-D pose and multi-point touch; "
-    "touch RMS 2.41 mm, external six-point RMS 3.83 mm, commanded point-20 "
-    "hover/contact holdout completed"
+    "CNC nominal links (0 / 224 / 224 mm), skyward 0° zero reference, "
+    "Z0_WORLD = 267.9 mm, selectable No-Gripper vs PS-CAFR 3-finger metamaterial gripper"
 )
 
-# Backward-compatible scalar used only by old reach hints.
-L_TOOL_MM = float(math.hypot(TCP_J4_MM[0], TCP_J4_MM[1]))
+
+def _compute_model_limits(
+    motor_limits: Sequence[Tuple[float, float]],
+) -> Dict[int, Tuple[float, float]]:
+    out: Dict[int, Tuple[float, float]] = {}
+    for idx, (lo_m, hi_m) in enumerate(motor_limits):
+        d_lo = _chain.DH_REFERENCE_DEG[idx] + _chain.MOTOR_SIGNS[idx] * (lo_m - _chain.MOTOR_REFERENCE_DEG[idx])
+        d_hi = _chain.DH_REFERENCE_DEG[idx] + _chain.MOTOR_SIGNS[idx] * (hi_m - _chain.MOTOR_REFERENCE_DEG[idx])
+        out[idx + 1] = (min(d_lo, d_hi), max(d_lo, d_hi))
+    return out
+
+
+def set_gripper_mode(mode: str | None) -> str:
+    """Switch active kinematics TCP and joint limits for ``'none'`` or ``'ps_cafr'``."""
+    global _ACTIVE_GRIPPER_MODE, TCP_J4_MM, ACTIVE_MOTOR_LIMITS, L_TOOL_MM, MODEL_LIMITS
+    norm = _chain.normalize_gripper_mode(mode)
+    _ACTIVE_GRIPPER_MODE = norm
+    TCP_J4_MM = _chain.mode_tcp_j4_mm(norm)
+    ACTIVE_MOTOR_LIMITS = _chain.mode_motor_limits(norm)
+    L_TOOL_MM = float(math.hypot(TCP_J4_MM[0], TCP_J4_MM[1]))
+    MODEL_LIMITS = _compute_model_limits(ACTIVE_MOTOR_LIMITS)
+    return norm
+
+
+def get_gripper_mode() -> str:
+    return _ACTIVE_GRIPPER_MODE
+
+
+def get_active_urdf_path(mode: str | None = None) -> str:
+    """Return the resolved path of the URDF file matching the active (or specified) gripper mode."""
+    return get_urdf_path(_ACTIVE_GRIPPER_MODE if mode is None else mode)
+
+
+def get_mode_motor_limits_dict(mode: str | None = None) -> Dict[int, Tuple[float, float]]:
+    lims = _chain.mode_motor_limits(_ACTIVE_GRIPPER_MODE if mode is None else mode)
+    return {i + 1: (float(lims[i][0]), float(lims[i][1])) for i in range(4)}
+
+
+# Initialize MODEL_LIMITS at import time
+set_gripper_mode(_ACTIVE_GRIPPER_MODE)
 
 
 def motor_to_model(m: Sequence[float]) -> List[float]:
@@ -61,14 +109,14 @@ def fk(j1: float, j2: float, j3: float, j4: float) -> Tuple[float, float, float,
 
 
 def fk_tcp(j1: float, j2: float, j3: float, j4: float) -> Tuple[float, float, float, float]:
-    """DH model angles -> calibrated nail TCP position and pitch."""
+    """DH model angles -> active mode TCP position and pitch."""
     motor = model_to_motor([j1, j2, j3, j4])
     xyz = _chain.tcp_base_mm(motor, TCP_J4_MM)
     return float(xyz[0]), float(xyz[1]), float(xyz[2]), float(j2 + j3 + j4)
 
 
 def fk_from_motor(m: Sequence[float]) -> Tuple[float, float, float, float]:
-    """Raw motor readings -> calibrated nail TCP position and pitch."""
+    """Raw motor readings -> active mode TCP position and pitch."""
     return fk_tcp(*motor_to_model(m))
 
 
@@ -76,17 +124,19 @@ def world_z(z_model: float) -> float | None:
     return None if Z0_WORLD_MM is None else float(z_model) + Z0_WORLD_MM
 
 
-MODEL_LIMITS = {1: (-160.0, 160.0), 2: (-40.0, 180.0),
-                3: (-160.0, 160.0), 4: (-720.0, 720.0)}
+def has_self_collision(motor_angles: Sequence[float]) -> bool:
+    """Return True if the active gripper mode detects a coupled 3-D self-collision."""
+    if _ACTIVE_GRIPPER_MODE == GRIPPER_MODE_PS_CAFR:
+        return _chain.has_ps_cafr_self_collision(motor_angles)
+    return False
 
 
 def ik(x: float, y: float, z: float, pitch: float,
        current: Sequence[float] | None = None,
        tol_mm: float = 0.5) -> List[float] | None:
-    """Calibrated nail TCP IK.
+    """Active end-effector TCP IK using the active mode's TCP and motor limits.
 
-    The return value follows the GUI API: DH/model angles, not raw motor
-    readings.  The GUI converts them back through :func:`model_to_motor`.
+    Returns DH/model angles (degrees), matching the GUI API.
     """
     current_motor = model_to_motor(current) if current is not None else None
     motor = _chain.ik_tcp(
@@ -94,6 +144,8 @@ def ik(x: float, y: float, z: float, pitch: float,
         pitch,
         current_motor_deg=current_motor,
         tcp_j4_mm=TCP_J4_MM,
+        motor_limits=ACTIVE_MOTOR_LIMITS,
+        gripper_mode=_ACTIVE_GRIPPER_MODE,
     )
     if motor is None:
         return None

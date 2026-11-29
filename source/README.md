@@ -10,7 +10,8 @@
 - Manual Point Recorder 手动记录机械臂点位。
 - 示教轨迹录制、保存、加载和连续回放。
 - 独立 Set Zero 工具，可安全地为选定的机械臂关节设置零点。
-- 内置四轴正/逆运动学、软限位和运动安全检查。
+- 内置四轴正/逆运动学（朝天 `0°` 电机零位、CNC `0 / 224 / 224 mm` 连杆）、双末端夹爪模式切换（**无夹爪模式** vs **同轴行星涡旋自锁_三指手性超材料夹爪**）与动态防撞软限位。
+- 内置双模式 URDF 模型（`urdf/daran_4dof_ps_cafr.urdf` 与 `urdf/daran_4dof_no_gripper.urdf`）及实时三维 URDF 预览窗口。
 
 ## 运行环境
 
@@ -62,8 +63,9 @@ PySide6 或项目依赖。USB-CAN 和 RealSense 硬件仍需要相应的 Windows
 main.py                 GUI 入口
 config.json             首次运行后生成的本机配置（不提交到 Git）
 arm_gui/core/           CAN 后端、运动学、标定和状态模型
-arm_gui/ui/             PySide6 界面
+arm_gui/ui/             PySide6 界面（含三维 URDF 实时预览窗口）
 arm_gui/vendor/         DrEmpower 厂商协议库
+urdf/                   双末端模式 URDF 模型与轻量化二进制 STL 网格
 calibration/target/     三维标定模型和标定板资源
 ```
 

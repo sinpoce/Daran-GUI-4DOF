@@ -7,9 +7,8 @@ import os
 from dataclasses import dataclass, field, asdict
 from typing import Dict, List, Tuple
 
-# 打包(PyInstaller)后 __file__ 指向临时解压目录 _MEIPASS，配置写进去会随程序退出
-# 一起消失。用 app_dir() 统一解析：源码运行=项目根，打包后=exe 所在目录。
 from arm_gui.core.apppaths import user_path
+from arm_gui.core import kinematics
 
 CONFIG_PATH = user_path('config.json')
 
@@ -18,8 +17,8 @@ CONFIG_PATH = user_path('config.json')
 class JointConfig:
     joint_id: int
     name: str
-    min_deg: float = -175.0
-    max_deg: float = 175.0
+    min_deg: float = -160.0
+    max_deg: float = 160.0
 
 
 @dataclass
@@ -57,13 +56,12 @@ class SafetyConfig:
 @dataclass
 class UiConfig:
     language: str = 'en'          # 'en' | 'zh'（默认英文，菜单可切换）
-    # v1.2 正式启用示教录制、文件持久化和轨迹回放；如现场需要临时
-    # 隐藏入口，可在本机 config.json 中把本项改成 false。
     enable_teach_playback: bool = True
 
 
 @dataclass
 class GripperConfig:
+    mode: str = 'ps_cafr'         # 'none' = 无夹爪模式 | 'ps_cafr' = 同轴行星涡旋自锁_三指手性超材料夹爪
     motor_id: int = 6             # 夹爪电机 CAN ID（2026-07-18 扫描确认为 6；0=禁用）
     default_speed_rpm: float = 10.0
     default_accel: float = 20.0
@@ -101,12 +99,24 @@ class GraspTestConfig:
         default_factory=dict)
 
 
+def _default_joints_for_mode(mode: str = 'ps_cafr') -> List[JointConfig]:
+    lims = kinematics.get_mode_motor_limits_dict(mode)
+    names = {
+        1: 'J1 Base Yaw',
+        2: 'J2 Shoulder Pitch',
+        3: 'J3 Elbow Pitch',
+        4: 'J4 Wrist Pitch',
+    }
+    return [
+        JointConfig(jid, names[jid], lims[jid][0], lims[jid][1])
+        for jid in (1, 2, 3, 4)
+    ]
+
+
 @dataclass
 class AppConfig:
-    joints: List[JointConfig] = field(default_factory=lambda: [
-        JointConfig(1, 'joint1'), JointConfig(2, 'joint2'),
-        JointConfig(3, 'joint3'), JointConfig(4, 'joint4'),
-    ])
+    joints: List[JointConfig] = field(
+        default_factory=lambda: _default_joints_for_mode('ps_cafr'))
     can: CanConfig = field(default_factory=CanConfig)
     ssh: SshConfig = field(default_factory=SshConfig)
     safety: SafetyConfig = field(default_factory=SafetyConfig)
@@ -116,6 +126,9 @@ class AppConfig:
         default_factory=CalibrationPointConfig)
     grasp_test: GraspTestConfig = field(default_factory=GraspTestConfig)
     last_backend: str = 'can'     # 'can' | 'ssh'
+
+    def __post_init__(self) -> None:
+        self.apply_gripper_mode(self.gripper.mode)
 
     # ---- 便捷访问 ----
     @property
@@ -129,6 +142,16 @@ class AppConfig:
     @property
     def angle_limits(self) -> Dict[int, Tuple[float, float]]:
         return {j.joint_id: (j.min_deg, j.max_deg) for j in self.joints}
+
+    def apply_gripper_mode(self, mode: str) -> str:
+        """Apply ``'none'`` or ``'ps_cafr'`` mode to kinematics and J1-J4 limits."""
+        norm = kinematics.set_gripper_mode(mode)
+        self.gripper.mode = norm
+        lims = kinematics.get_mode_motor_limits_dict(norm)
+        for j in self.joints:
+            if j.joint_id in lims:
+                j.min_deg, j.max_deg = lims[j.joint_id]
+        return norm
 
     # ---- 持久化 ----
     def save(self, path: str = CONFIG_PATH) -> None:
@@ -151,14 +174,12 @@ class AppConfig:
             cfg.ssh = SshConfig(**{**asdict(cfg.ssh), **data.get('ssh', {})})
             cfg.safety = SafetyConfig(**{**asdict(cfg.safety), **data.get('safety', {})})
             ui_data = {**asdict(cfg.ui), **data.get('ui', {})}
-            # ``enable_teach_playback=false`` was written by development
-            # builds while the feature was intentionally hidden.  v1.2 ships
-            # the completed workflow, so migrate that stale local switch to
-            # the release default instead of letting an old config hide it.
             ui_data['enable_teach_playback'] = True
             cfg.ui = UiConfig(**ui_data)
             cfg.gripper = GripperConfig(**{**asdict(cfg.gripper),
                                            **data.get('gripper', {})})
+            # Sync active gripper mode -> kinematics TCP & joint soft limits
+            cfg.apply_gripper_mode(cfg.gripper.mode)
             cfg.calibration_point = CalibrationPointConfig(
                 **{**asdict(cfg.calibration_point),
                    **data.get('calibration_point', {})})

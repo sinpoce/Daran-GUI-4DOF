@@ -1,12 +1,9 @@
 # -*- coding: utf-8 -*-
-"""中央关节面板：每关节一张卡片（2x2 网格）+ 全局运动参数行。
+"""中央关节面板：每关节一张卡片（2x2 网格）+ 全局运动参数行 + 末端夹爪模式切换与控制栏。
 
 安全约定：滑块/输入框只改目标值不发送；发送必须点【到位】或
 【全部移动到目标】，且这些按钮只有在「已连接 + 运动已使能」时可用。
 实际下发前 MainWindow 还会调用 backend.validate_targets() 二次校验。
-
-信号：
-    move_requested(angles: dict{joint_id: deg}, speed_rpm: float, accel: float)
 """
 from __future__ import annotations
 
@@ -15,8 +12,8 @@ from typing import Dict, Optional
 
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import (
-    QDoubleSpinBox, QFrame, QGridLayout, QHBoxLayout, QLabel, QPushButton,
-    QVBoxLayout, QWidget,
+    QComboBox, QDoubleSpinBox, QFrame, QGridLayout, QHBoxLayout, QLabel,
+    QPushButton, QVBoxLayout, QWidget,
 )
 
 from ..core import kinematics
@@ -32,8 +29,21 @@ _JOINT_NAME_ZH2EN = {
     'J2 肩部俯仰': 'J2 Shoulder Pitch',
     'J3 肘部俯仰': 'J3 Elbow Pitch',
     'J4 腕部俯仰': 'J4 Wrist Pitch',
+    'joint1': 'J1 Base Yaw',
+    'joint2': 'J2 Shoulder Pitch',
+    'joint3': 'J3 Elbow Pitch',
+    'joint4': 'J4 Wrist Pitch',
 }
-_JOINT_NAME_EN2ZH = {en: zh for zh, en in _JOINT_NAME_ZH2EN.items()}
+_JOINT_NAME_EN2ZH = {
+    'J1 Base Yaw': 'J1 底座偏航',
+    'J2 Shoulder Pitch': 'J2 肩部俯仰',
+    'J3 Elbow Pitch': 'J3 肘部俯仰',
+    'J4 Wrist Pitch': 'J4 腕部俯仰',
+    'joint1': 'J1 底座偏航',
+    'joint2': 'J2 肩部俯仰',
+    'joint3': 'J3 肘部俯仰',
+    'joint4': 'J4 腕部俯仰',
+}
 
 
 def display_joint_name(name: str) -> str:
@@ -58,17 +68,24 @@ class JointCard(QFrame):
         self.setObjectName('jointCard')
         self.setProperty('offline', True)
 
-        # ---- 标题行：关节名 + ID 徽章 ----
+        # ---- 标题行：关节名 + 软限位范围提示 + ID 徽章 ----
         name_lbl = QLabel(display_joint_name(jcfg.name))
         f = name_lbl.font()
         f.setBold(True)
         name_lbl.setFont(f)
+
+        self.limit_lbl = QLabel('[%.0f°, %+.0f°]' % (jcfg.min_deg, jcfg.max_deg))
+        self.limit_lbl.setObjectName('dimLabel')
+        self.limit_lbl.setFont(mono_font(8))
+        self.limit_lbl.setToolTip(tr('Active soft limit range for this joint'))
+
         badge = QLabel('ID %d' % jcfg.joint_id)
         badge.setObjectName('idBadge')
         head = QHBoxLayout()
         head.setSpacing(6)
         head.addWidget(name_lbl)
         head.addStretch(1)
+        head.addWidget(self.limit_lbl)
         head.addWidget(badge)
 
         # ---- 当前角度（大号等宽） ----
@@ -110,7 +127,6 @@ class JointCard(QFrame):
         self.spin.setSingleStep(0.5)
         self.spin.setSuffix('°')
         self.spin.setFont(mono_font(9))
-        # 最小宽度须容下 "-720.00°" + 16px 箭头按钮；固定 90px 会裁字
         self.spin.setMinimumWidth(104)
         self.btn_go = QPushButton(tr('Go'))
         self.btn_go.setMinimumWidth(44)
@@ -132,7 +148,6 @@ class JointCard(QFrame):
         jog_lbl = QLabel(tr('Jog'))
         jog_lbl.setObjectName('dimLabel')
         self.jog_step = QDoubleSpinBox()
-        # 默认 0（防误触：0 步进点击无动作），需要时自行输入步进角
         self.jog_step.setRange(0.0, 90.0)
         self.jog_step.setDecimals(1)
         self.jog_step.setValue(0.0)
@@ -175,7 +190,7 @@ class JointCard(QFrame):
     def _emit_jog(self, sign: float) -> None:
         step = float(self.jog_step.value())
         if step <= 0.0:
-            return          # 步进为 0 时点击无动作（防误触）
+            return
         self.jog_requested.emit(self.joint_id, sign * step)
 
     # ---- 对外接口 ----
@@ -183,7 +198,11 @@ class JointCard(QFrame):
         return float(self.spin.value())
 
     def set_target(self, deg: float) -> None:
-        self.spin.setValue(deg)     # 自动被 spin 范围钳位
+        self.spin.setValue(deg)
+
+    def set_limits(self, lo: float, hi: float) -> None:
+        self.spin.setRange(float(lo), float(hi))
+        self.limit_lbl.setText('[%.0f°, %+.0f°]' % (float(lo), float(hi)))
 
     def set_motion_allowed(self, allowed: bool) -> None:
         self.btn_go.setEnabled(allowed)
@@ -212,20 +231,25 @@ class JointCard(QFrame):
 
 
 class JointPanel(QWidget):
-    """关节卡片网格 + 全局运动参数行 + XYZ 点位移动栏。"""
+    """关节卡片网格 + 全局运动参数行 + XYZ 点位移动栏 + 末端夹爪模式切换与控制栏。"""
 
     move_requested = Signal(object, float, float)   # (dict{id: deg}, speed, accel)
     jog_requested = Signal(int, float)              # (joint_id, delta_deg)
     cartesian_requested = Signal(float, float, float)   # X,Y,Z[mm]（Pitch 保持当前）
     gripper_move_requested = Signal(float)          # 夹爪电机目标角（绝对角）
     gripper_zero_requested = Signal()               # 设当前为夹爪闭合零点
+    gripper_mode_changed = Signal(str)              # 'none' | 'ps_cafr'
+    urdf_preview_requested = Signal()               # 打开三维 URDF 模型预览窗口
+    targets_changed = Signal()                      # 目标输入框或夹爪目标角变化（供 3D 预览实时联动）
 
     def __init__(self, joints, safety: SafetyConfig,
+                 gripper_mode: str = kinematics.GRIPPER_MODE_PS_CAFR,
                  parent: Optional[QWidget] = None):
         super().__init__(parent)
         self._last_state: Optional[ArmState] = None
         self._connected = False
         self._motion_allowed = False
+        self._gripper_mode = kinematics.GRIPPER_MODE_PS_CAFR
 
         # ---- 2x2 卡片网格 ----
         self.cards: Dict[int, JointCard] = {}
@@ -235,8 +259,10 @@ class JointPanel(QWidget):
             card = JointCard(jcfg)
             card.move_requested.connect(self._on_card_move)
             card.jog_requested.connect(self.jog_requested)
+            card.spin.valueChanged.connect(lambda _v: self.targets_changed.emit())
             self.cards[jcfg.joint_id] = card
             grid.addWidget(card, i // 2, i % 2)
+
         # ---- 全局行：速度 / 加速度 / 批量操作 ----
         spd_lbl = QLabel(tr('Speed'))
         spd_lbl.setObjectName('dimLabel')
@@ -296,8 +322,7 @@ class JointPanel(QWidget):
             lbl = QLabel(key)
             lbl.setObjectName('dimLabel')
             sp = QDoubleSpinBox()
-            # 范围须容下夹爪TCP最大伸展（臂382 + 工具199 ≈ 581mm）
-            sp.setRange(-600.0, 600.0)
+            sp.setRange(-650.0, 650.0)
             sp.setDecimals(1)
             sp.setSuffix(' mm')
             sp.setFont(mono_font(9))
@@ -321,23 +346,41 @@ class JointPanel(QWidget):
         cart_bar.addWidget(self.btn_read_pose)
         cart_bar.addWidget(self.btn_cart_move)
 
-        # ---- 夹爪控制栏：当前角度 + 目标角度 + 闭合置零 ----
+        # ---- 夹爪模式切换 + 夹爪电机控制栏 ----
+        mode_lbl = QLabel(tr('Gripper Mode'))
+        mode_lbl.setObjectName('dimLabel')
+        self.grip_mode_combo = QComboBox()
+        self.grip_mode_combo.addItem(
+            tr('No Gripper (Flange Only)'), kinematics.GRIPPER_MODE_NONE)
+        self.grip_mode_combo.addItem(
+            tr('PS-CAFR 3-Finger Metamaterial Gripper'), kinematics.GRIPPER_MODE_PS_CAFR)
+        self.grip_mode_combo.setMinimumWidth(252)
+        self.grip_mode_combo.setToolTip(
+            tr('Switch end-effector configuration to update TCP and J1-J4 safety limits'))
+        self.grip_mode_combo.currentIndexChanged.connect(self._on_mode_combo_changed)
+
+        self.btn_urdf_preview = QPushButton(tr('3D URDF'))
+        self.btn_urdf_preview.setToolTip(
+            tr('Open 3D URDF model preview for the active gripper mode'))
+        self.btn_urdf_preview.clicked.connect(self.urdf_preview_requested)
+
         grip_lbl = QLabel(tr('Gripper'))
         grip_lbl.setObjectName('dimLabel')
         self.grip_cur = QLabel('--')
         self.grip_cur.setFont(mono_font(11, bold=True))
         self.grip_cur.setToolTip(tr('Current gripper motor angle'))
         self.grip_spin = QDoubleSpinBox()
-        self.grip_spin.setRange(-720.0, 720.0)
+        self.grip_spin.setRange(-810.0, 810.0)
         self.grip_spin.setDecimals(1)
-        self.grip_spin.setSingleStep(1.0)
+        self.grip_spin.setSingleStep(5.0)
         self.grip_spin.setSuffix('°')
         self.grip_spin.setFont(mono_font(9))
         self.grip_spin.setMinimumWidth(96)
+        self.grip_spin.valueChanged.connect(lambda _v: self.targets_changed.emit())
         self.btn_grip_go = QPushButton(tr('Set Gripper Angle'))
         self.btn_grip_go.setToolTip(
             tr('Move the gripper motor to the given angle '
-               '(0° = closed zero; motion enable required)'))
+               '(0° = closed zero, full stroke 810°; motion enable required)'))
         self.btn_grip_go.setEnabled(False)
         self.btn_grip_go.clicked.connect(
             lambda: self.gripper_move_requested.emit(float(self.grip_spin.value())))
@@ -350,6 +393,10 @@ class JointPanel(QWidget):
 
         grip_bar = QHBoxLayout()
         grip_bar.setSpacing(6)
+        grip_bar.addWidget(mode_lbl)
+        grip_bar.addWidget(self.grip_mode_combo)
+        grip_bar.addWidget(self.btn_urdf_preview)
+        grip_bar.addSpacing(8)
         grip_bar.addWidget(grip_lbl)
         grip_bar.addWidget(self.grip_cur)
         grip_bar.addStretch(1)
@@ -365,13 +412,45 @@ class JointPanel(QWidget):
         lay.addLayout(cart_bar, 0)
         lay.addLayout(grip_bar, 0)
 
+        self.apply_gripper_mode(gripper_mode, joints)
+
+    def _on_mode_combo_changed(self, idx: int) -> None:
+        data = self.grip_mode_combo.itemData(idx)
+        if data:
+            self.gripper_mode_changed.emit(str(data))
+
+    def apply_gripper_mode(self, mode: str, joints) -> None:
+        """Update combo selection, J1-J4 card spin ranges/badges, and gripper controls."""
+        norm = (kinematics.GRIPPER_MODE_NONE
+                if mode == kinematics.GRIPPER_MODE_NONE
+                else kinematics.GRIPPER_MODE_PS_CAFR)
+        self._gripper_mode = norm
+
+        self.grip_mode_combo.blockSignals(True)
+        idx = self.grip_mode_combo.findData(norm)
+        if idx >= 0:
+            self.grip_mode_combo.setCurrentIndex(idx)
+        self.grip_mode_combo.blockSignals(False)
+
+        for jcfg in joints:
+            card = self.cards.get(jcfg.joint_id)
+            if card is not None:
+                card.set_limits(jcfg.min_deg, jcfg.max_deg)
+
+        has_grip = (norm != kinematics.GRIPPER_MODE_NONE)
+        self.grip_spin.setEnabled(has_grip)
+        self.btn_grip_go.setEnabled(has_grip and self._motion_allowed)
+        self.btn_grip_zero.setEnabled(has_grip and self._motion_allowed)
+        if not has_grip:
+            self.grip_cur.setText('--')
+
     # ---- 状态刷新（来自 backend.state_updated，已在 GUI 线程） ----
     def update_state(self, state: ArmState) -> None:
         self._last_state = state
         for jid, card in self.cards.items():
             card.update_reading(state.joint(jid))
         g = state.gripper
-        if g is not None and g.valid:
+        if self._gripper_mode != kinematics.GRIPPER_MODE_NONE and g is not None and g.valid:
             self.grip_cur.setText('%.2f°' % g.angle_deg)
         else:
             self.grip_cur.setText('--')
@@ -394,12 +473,16 @@ class JointPanel(QWidget):
 
     def set_motion_allowed(self, allowed: bool) -> None:
         self._motion_allowed = allowed and self._connected
+        has_grip = (self._gripper_mode != kinematics.GRIPPER_MODE_NONE)
         self.btn_move_all.setEnabled(self._motion_allowed)
         self.btn_cart_move.setEnabled(self._motion_allowed)
-        self.btn_grip_go.setEnabled(self._motion_allowed)
-        self.btn_grip_zero.setEnabled(self._motion_allowed)
+        self.btn_grip_go.setEnabled(self._motion_allowed and has_grip)
+        self.btn_grip_zero.setEnabled(self._motion_allowed and has_grip)
         for card in self.cards.values():
             card.set_motion_allowed(self._motion_allowed)
+
+    def set_mode_selector_enabled(self, enabled: bool) -> None:
+        self.grip_mode_combo.setEnabled(bool(enabled))
 
     # ---- 运动参数 ----
     def speed_rpm(self) -> float:
@@ -459,6 +542,7 @@ class JointPanel(QWidget):
 
 
 register({
+    'Active soft limit range for this joint': '当前模式下该关节的有效软限位范围',
     'Target': '目标',
     'Go': '到位',
     'Jog': '点动',
@@ -474,12 +558,20 @@ register({
     'Move the end-effector to the given XYZ via analytic IK, '
     'keeping the current pitch (motion enable required)':
         '通过解析逆解把末端移动到给定 XYZ，Pitch 保持当前值（需使能运动）',
+    'Gripper Mode': '夹爪模式',
+    'No Gripper (Flange Only)': '无夹爪模式（仅腕部法兰）',
+    'PS-CAFR 3-Finger Metamaterial Gripper': '同轴行星涡旋自锁_三指手性超材料夹爪',
+    'Switch end-effector configuration to update TCP and J1-J4 safety limits':
+        '切换末端夹爪构型以同步更新 TCP 偏置与 J1~J4 防撞软限位',
+    '3D URDF': '三维 URDF',
+    'Open 3D URDF model preview for the active gripper mode':
+        '打开当前末端模式对应的三维 URDF 机械臂模型预览窗口',
     'Gripper': '夹爪',
     'Current gripper motor angle': '夹爪电机当前角度',
     'Set Gripper Angle': '设定夹爪角度',
     'Move the gripper motor to the given angle '
-    '(0° = closed zero; motion enable required)':
-        '把夹爪电机转到给定角度（0°=闭合零点；需使能运动）',
+    '(0° = closed zero, full stroke 810°; motion enable required)':
+        '把夹爪电机转到给定角度（0°=闭合零点，满行程 810°；需使能运动）',
     'Set Closed Zero': '设为闭合零点',
     'Set the current gripper position as the closed zero point '
     '(persisted; close the gripper first)':

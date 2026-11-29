@@ -88,9 +88,10 @@ class TelemetryPanel(QWidget):
         grid.addWidget(self.tile_rate, 1, 1)
         grid.addWidget(self.tile_online, 2, 0, 1, 2)
 
-        # ---- 末端位姿（标定 FK，2026-06-24 标定 + 2026-07-18 置零映射）----
-        fk_title = QLabel(tr('TCP Pose · Calibrated FK · model frame (shoulder origin)'))
-        fk_title.setObjectName('dimLabel')
+        # ---- 末端位姿（随夹爪模式切换实时更新 TCP）----
+        self.fk_title = QLabel('')
+        self.fk_title.setObjectName('dimLabel')
+        self.set_gripper_mode(kinematics.get_gripper_mode())
         self.tile_x = _Tile('X', 'mm')
         self.tile_y = _Tile('Y', 'mm')
         self.tile_z = _Tile('Z', 'mm')
@@ -131,10 +132,18 @@ class TelemetryPanel(QWidget):
         lay.setContentsMargins(6, 6, 6, 6)
         lay.setSpacing(6)
         lay.addLayout(grid, 0)
-        lay.addWidget(fk_title, 0)
+        lay.addWidget(self.fk_title, 0)
         lay.addLayout(fk_grid, 0)
         lay.addLayout(log_bar, 0)
         lay.addWidget(self.log, 1)
+
+    def set_gripper_mode(self, mode: str) -> None:
+        if mode == kinematics.GRIPPER_MODE_NONE:
+            self.fk_title.setText(
+                tr('TCP Pose · Wrist Flange (No Gripper) · shoulder origin'))
+        else:
+            self.fk_title.setText(
+                tr('TCP Pose · PS-CAFR 3-Finger Gripper · shoulder origin'))
 
     # ================= 遥测刷新 =================
     def update_state(self, state: ArmState) -> None:
@@ -217,6 +226,10 @@ register({
     'Online Joints': '在线关节',
     'TCP Pose · Calibrated FK · model frame (shoulder origin)':
         '末端位姿 · 标定FK · 模型系(肩部原点)',
+    'TCP Pose · Wrist Flange (No Gripper) · shoulder origin':
+        '末端位姿 · 腕部法兰(无夹爪) · 肩部原点',
+    'TCP Pose · PS-CAFR 3-Finger Gripper · shoulder origin':
+        '末端位姿 · 同轴三指超材料夹爪 · 肩部原点',
     'Log': '日志',
     'Auto-scroll': '自动滚动',
     'Clear': '清空',
