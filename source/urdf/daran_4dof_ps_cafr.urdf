@@ -28,7 +28,7 @@
 
   <link name="base_link">
     <inertial>
-      <origin xyz="-0.0002 0.0041 0.0582" rpy="0 0 0"/>
+      <origin xyz="-0.0195 -0.0005 0.0582" rpy="0 0 0"/>
       <mass value="0.916320"/>
       <inertia ixx="0.002950" ixy="0.0" ixz="0.0" iyy="0.002880" iyz="0.0" izz="0.003120"/>
     </inertial>
