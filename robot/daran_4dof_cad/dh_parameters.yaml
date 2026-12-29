@@ -1,0 +1,33 @@
+# Daran 4-DOF arm, rebuilt from the CAD in robot/. Lengths in mm, angles in deg.
+# m1..m4 are motor readings; all 0 = arm straight up.
+base_frame: {x: "front (control box is at the rear, -X)", y: left, z: up}
+standard_dh:            # Rz(theta) Tz(d) Tx(a) Rx(alpha)
+  - {joint: 1, theta: "m1",      d: 0.0,  a: 0.0,   alpha: 90.0}
+  - {joint: 2, theta: "m2 + 90", d: 0.0,  a: 224.0, alpha: 0.0}
+  - {joint: 3, theta: "-m3",     d: 0.0,  a: 224.0, alpha: 0.0}
+  - {joint: 4, theta: "m4",      d: 59.4, a: 0.0,   alpha: 0.0}
+modified_dh:            # Rx(alpha_prev) Tx(a_prev) Rz(theta) Tz(d)
+  - {joint: 1, alpha_prev: 0.0,  a_prev: 0.0,   theta: "m1",      d: 204.0}
+  - {joint: 2, alpha_prev: 90.0, a_prev: 0.0,   theta: "m2 + 90", d: 49.5}
+  - {joint: 3, alpha_prev: 0.0,  a_prev: 224.0, theta: "-m3",     d: -42.0}
+  - {joint: 4, alpha_prev: 0.0,  a_prev: 224.0, theta: "m4",      d: 6.9}
+base_height:
+  shoulder_above_base_bottom: 204.0   # CAD
+  shoulder_above_table: 267.9         # GUI project's measured value; the extra 63.9 is not in the CAD
+tool:                   # J4 frame; standard DH already contains the 59.4 lateral offset
+  flange: [29.0, 0.0, 0.0]
+  tcp_gripper_closed: [180.0, 1.99, 0.0]        # assumes no adapter between flange and gripper
+  modified_dh_extra_z: 45.0                      # add to z when using modified_dh
+limits_deg:
+  gripper:    {j1: 160, j2: 112, j3: 145, j4: 128}   # symmetric +/-
+  no_gripper: {j1: 165, j2: 115, j3: 150, j4: 360}
+gripper:
+  type: two-finger geared, rotary
+  mounting: motor on top when the arm reaches forward
+  gear_ratio: 1.0          # 17-tooth pinion, module 2; finger angle = motor angle
+  range_deg: [0, 50]       # 0 = closed
+  tip_gap_mm: {0: 0.0, 10: 23.2, 20: 45.9, 30: 68.2, 40: 89.4, 50: 108.8}
+estimated_masses_kg:       # NOT from a datasheet
+  hsa_40: 1.40
+  hsa_16: 0.75
+  gripper_motor: 0.25
