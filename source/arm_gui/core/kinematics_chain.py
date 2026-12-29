@@ -13,10 +13,11 @@ Frame/convention
   gives height above the table).
 * Link lengths follow exact CNC drawing bore-to-bore dimensions:
   ``A1_MM = 0.0``, ``A2_MM = 224.0``, ``A3_MM = 224.0``.
-* Supports two selectable end-effector modes with dedicated TCP vectors,
+* Supports three selectable end-effector modes with dedicated TCP vectors,
   joint soft limits, and 3-D self-collision checks:
   1) ``"none"``    — No Gripper (J4 wrist flange centre only)
   2) ``"ps_cafr"`` — 同轴行星涡旋自锁_三指手性超材料夹爪 (PS-CAFR 3-finger metamaterial gripper)
+  3) ``"two_finger"`` — 两指齿轮夹爪 (two-finger geared gripper, motor on top)
 """
 from __future__ import annotations
 
@@ -40,14 +41,20 @@ MOTOR_SIGNS = (1.0, 1.0, -1.0, 1.0)
 # End-effector mode identifiers
 GRIPPER_MODE_NONE = "none"
 GRIPPER_MODE_PS_CAFR = "ps_cafr"
+GRIPPER_MODE_TWO_FINGER = "two_finger"
+GRIPPER_MODES = (GRIPPER_MODE_NONE, GRIPPER_MODE_PS_CAFR, GRIPPER_MODE_TWO_FINGER)
 
 # Exact J4-frame TCP vectors [lx, ly, lz] in mm (local +X = tool forward,
 # local +Z = J4 pitch axis = -Y_base at q1=0, total lateral offset = 59.40 mm):
 #   - Flange-only ("none"): A4_FLANGE = 29.00 mm, lateral = 59.40 mm
 #   - PS-CAFR Gripper ("ps_cafr"): 29.00 + 111.50 (nominal 3-8 cm pad centre) = 140.50 mm
 #     (distal fingertip apex is at 29.00 + 147.50 = 176.50 mm)
+#   - Two-finger gripper ("two_finger"): 29.00 + 151.00 = 180.00 mm, grip plane 1.99 mm
+#     off the flange centre (closed fingertip apex is at 189.5 mm).  Rebuilt from CAD in
+#     robot/daran_4dof_cad; assumes no adapter between flange and gripper.
 FLANGE_TCP_J4_MM = np.array([29.0, 0.0, 59.4], dtype=float)
 PS_CAFR_TCP_J4_MM = np.array([140.5, 0.0, 59.4], dtype=float)
+TWO_FINGER_TCP_J4_MM = np.array([180.0, 1.99, 59.4], dtype=float)
 CAD_TCP_J4_MM = PS_CAFR_TCP_J4_MM.copy()
 
 # Mode-specific raw motor soft limits (degrees around skyward 0°):
@@ -61,6 +68,8 @@ CAD_TCP_J4_MM = PS_CAFR_TCP_J4_MM.copy()
 #      - J2: [-112, +112]° (624.5 mm fingertip straight-arm table touch is ±115.4°)
 #      - J3: [-145, +145]° (prevents Ø121 mm gripper body folding into Link2/J2)
 #      - J4: [-128, +128]° (Ø121 mm front bridge contacts forearm Link3 at ±134.6° + PDA-01 cable protection)
+#   3) "two_finger": same ranges as "ps_cafr" (CAD mesh scan: >= 25 mm to the arm when J3 or
+#      J4 alone is at its limit; folding both is caught by has_two_finger_self_collision)
 MOTOR_LIMITS_BY_MODE: Dict[str, Tuple[Tuple[float, float], ...]] = {
     GRIPPER_MODE_NONE: (
         (-165.0, 165.0),
@@ -74,21 +83,30 @@ MOTOR_LIMITS_BY_MODE: Dict[str, Tuple[Tuple[float, float], ...]] = {
         (-145.0, 145.0),
         (-128.0, 128.0),
     ),
+    GRIPPER_MODE_TWO_FINGER: (
+        (-160.0, 160.0),
+        (-112.0, 112.0),
+        (-145.0, 145.0),
+        (-128.0, 128.0),
+    ),
 }
 
 TCP_BY_MODE: Dict[str, np.ndarray] = {
     GRIPPER_MODE_NONE: FLANGE_TCP_J4_MM,
     GRIPPER_MODE_PS_CAFR: PS_CAFR_TCP_J4_MM,
+    GRIPPER_MODE_TWO_FINGER: TWO_FINGER_TCP_J4_MM,
 }
+
+# Two-finger gripper: 17-tooth pinion 1:1 with both fingers, so motor angle = finger
+# angle.  0° = closed, 50° = fully open (108.8 mm between the fingertips).
+TWO_FINGER_OPEN_DEG = 50.0
 
 # Default motor limits correspond to the active PS-CAFR gripper mode.
 DEFAULT_MOTOR_LIMITS = MOTOR_LIMITS_BY_MODE[GRIPPER_MODE_PS_CAFR]
 
 
 def normalize_gripper_mode(mode: str | None) -> str:
-    if mode == GRIPPER_MODE_NONE:
-        return GRIPPER_MODE_NONE
-    return GRIPPER_MODE_PS_CAFR
+    return mode if mode in GRIPPER_MODES else GRIPPER_MODE_PS_CAFR
 
 
 def mode_motor_limits(mode: str | None) -> Tuple[Tuple[float, float], ...]:
@@ -222,6 +240,50 @@ def has_ps_cafr_self_collision(motor_deg: Sequence[float]) -> bool:
     return False
 
 
+# Two-finger gripper outline in the J4 plane: (forward, motor side, radius) in mm.
+_TWO_FINGER_OUTLINE = (
+    (34.0, 0.0, 21.0),                              # flange
+    (60.0, 20.5, 39.5), (100.0, 20.5, 39.5),        # housing + motor on top
+    (130.0, 2.5, 19.0), (150.0, 2.0, 13.0),         # fingers
+    (170.0, 2.0, 13.0), (183.0, 2.0, 11.0),
+)
+
+
+def has_two_finger_self_collision(motor_deg: Sequence[float]) -> bool:
+    """Coupled (J3, J4) check of the two-finger gripper against the shoulder and upper arm.
+
+    The outline is asymmetric because the motor sticks out 54.5 mm on one side.
+    Checked against the CAD meshes over the whole J3/J4 range (gripper open and
+    closed): every pose passed here keeps at least 10 mm of clearance.
+    """
+    _, _, q3_deg, q4_deg = motor_to_dh(motor_deg)
+    q3 = math.radians(q3_deg)
+    q34 = math.radians(q3_deg + q4_deg)
+    jx = A2_MM + A3_MM * math.cos(q3)
+    jy = A3_MM * math.sin(q3)
+    c, s = math.cos(q34), math.sin(q34)
+    for u_mm, v_mm, r_mm in _TWO_FINGER_OUTLINE:
+        cx = jx + u_mm * c - v_mm * s
+        cy = jy + u_mm * s + v_mm * c
+        reach = r_mm + 3.0
+        if math.hypot(cx, cy) < 71.0 + reach:               # shoulder bracket + J2 motor
+            return True
+        if math.hypot(cx - A2_MM, cy) < 45.0 + reach:       # elbow motor
+            return True
+        if 0.0 <= cx <= A2_MM and abs(cy) < 30.0 + reach:   # upper arm
+            return True
+    return False
+
+
+def has_gripper_self_collision(mode: str | None, motor_deg: Sequence[float]) -> bool:
+    """Dispatch the coupled J3/J4 check for ``mode`` (no gripper: never collides)."""
+    if mode == GRIPPER_MODE_PS_CAFR:
+        return has_ps_cafr_self_collision(motor_deg)
+    if mode == GRIPPER_MODE_TWO_FINGER:
+        return has_two_finger_self_collision(motor_deg)
+    return False
+
+
 def ik_tcp_all(
     xyz_base_mm: Sequence[float],
     pitch_deg: float,
@@ -238,10 +300,9 @@ def ik_tcp_all(
     if rho + 1e-9 < abs(lz):
         return []
 
-    check_ps_cafr = (
-        gripper_mode == GRIPPER_MODE_PS_CAFR
-        or (gripper_mode is None and lx > 80.0)
-    )
+    collision_mode = gripper_mode
+    if gripper_mode is None and lx > 80.0:
+        collision_mode = GRIPPER_MODE_PS_CAFR
     signed_radial_abs = math.sqrt(max(0.0, rho * rho - lz * lz))
     pitch = math.radians(float(pitch_deg))
     tool_radial = lx * math.cos(pitch) - ly * math.sin(pitch)
@@ -274,7 +335,7 @@ def ik_tcp_all(
             motor = dh_to_motor(dh_angles)
             if not within_motor_limits(motor, motor_limits):
                 continue
-            if check_ps_cafr and has_ps_cafr_self_collision(motor):
+            if has_gripper_self_collision(collision_mode, motor):
                 continue
             if np.linalg.norm(tcp_base_mm(motor, tcp_j4_mm) - [x, y, z]) > tolerance_mm:
                 continue

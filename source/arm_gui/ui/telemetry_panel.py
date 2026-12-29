@@ -141,6 +141,9 @@ class TelemetryPanel(QWidget):
         if mode == kinematics.GRIPPER_MODE_NONE:
             self.fk_title.setText(
                 tr('TCP Pose · Wrist Flange (No Gripper) · shoulder origin'))
+        elif mode == kinematics.GRIPPER_MODE_TWO_FINGER:
+            self.fk_title.setText(
+                tr('TCP Pose · Two-Finger Gripper · shoulder origin'))
         else:
             self.fk_title.setText(
                 tr('TCP Pose · PS-CAFR 3-Finger Gripper · shoulder origin'))
@@ -230,6 +233,8 @@ register({
         '末端位姿 · 腕部法兰(无夹爪) · 肩部原点',
     'TCP Pose · PS-CAFR 3-Finger Gripper · shoulder origin':
         '末端位姿 · 同轴三指超材料夹爪 · 肩部原点',
+    'TCP Pose · Two-Finger Gripper · shoulder origin':
+        '末端位姿 · 两指夹爪 · 肩部原点',
     'Log': '日志',
     'Auto-scroll': '自动滚动',
     'Clear': '清空',

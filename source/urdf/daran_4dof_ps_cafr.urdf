@@ -33,9 +33,14 @@
       <inertia ixx="0.002950" ixy="0.0" ixz="0.0" iyy="0.002880" iyz="0.0" izz="0.003120"/>
     </inertial>
     <visual>
-      <origin xyz="0 0 0" rpy="0 0 0"/>
-      <geometry><mesh filename="meshes/base_link.stl" scale="1 1 1"/></geometry>
+      <origin xyz="0.000000 0.000000 0.000000" rpy="0.00000000 0.00000000 0.00000000"/>
+      <geometry><mesh filename="meshes/base_link_structure.stl"/></geometry>
       <material name="cnc_silver"/>
+    </visual>
+    <visual>
+      <origin xyz="0.000000 0.000000 0.152000" rpy="0.00000000 0.00000000 -1.57079633"/>
+      <geometry><mesh filename="meshes/hsa40_stator.stl"/></geometry>
+      <material name="hsa_gunmetal"/>
     </visual>
     <collision>
       <origin xyz="0 0 0" rpy="0 0 0"/>
@@ -50,8 +55,18 @@
       <inertia ixx="0.001420" ixy="0.0" ixz="0.0" iyy="0.001280" iyz="0.0" izz="0.001150"/>
     </inertial>
     <visual>
-      <origin xyz="0 0 0" rpy="0 0 0"/>
-      <geometry><mesh filename="meshes/link1.stl" scale="1 1 1"/></geometry>
+      <origin xyz="0.000000 0.000000 0.000000" rpy="0.00000000 0.00000000 0.00000000"/>
+      <geometry><mesh filename="meshes/link1_structure.stl"/></geometry>
+      <material name="cnc_silver"/>
+    </visual>
+    <visual>
+      <origin xyz="0.000000 0.000000 0.003000" rpy="0.00000000 0.00000000 1.64081522"/>
+      <geometry><mesh filename="meshes/hsa40_rotor.stl"/></geometry>
+      <material name="hsa_gunmetal"/>
+    </visual>
+    <visual>
+      <origin xyz="-0.000005 -0.052500 0.055000" rpy="1.57079633 -1.57079633 0.00000000"/>
+      <geometry><mesh filename="meshes/hsa40_stator.stl"/></geometry>
       <material name="hsa_gunmetal"/>
     </visual>
     <collision>
@@ -67,9 +82,19 @@
       <inertia ixx="0.000950" ixy="0.0" ixz="0.0" iyy="0.006850" iyz="0.0" izz="0.006920"/>
     </inertial>
     <visual>
-      <origin xyz="0 0 0" rpy="0 0 0"/>
-      <geometry><mesh filename="meshes/link2.stl" scale="1 1 1"/></geometry>
+      <origin xyz="0.000000 0.000000 0.000000" rpy="0.00000000 0.00000000 0.00000000"/>
+      <geometry><mesh filename="meshes/link2_structure.stl"/></geometry>
       <material name="cnc_silver"/>
+    </visual>
+    <visual>
+      <origin xyz="-0.000000 -0.000000 0.003000" rpy="-0.00000000 -0.00000000 1.23803192"/>
+      <geometry><mesh filename="meshes/hsa40_rotor.stl"/></geometry>
+      <material name="hsa_gunmetal"/>
+    </visual>
+    <visual>
+      <origin xyz="0.224008 -0.000000 -0.045000" rpy="3.14159265 -0.00000000 1.23803192"/>
+      <geometry><mesh filename="meshes/hsa40_stator.stl"/></geometry>
+      <material name="hsa_gunmetal"/>
     </visual>
     <collision>
       <origin xyz="0 0 0" rpy="0 0 0"/>
@@ -84,9 +109,19 @@
       <inertia ixx="0.000420" ixy="0.0" ixz="0.0" iyy="0.003180" iyz="0.0" izz="0.003240"/>
     </inertial>
     <visual>
-      <origin xyz="0 0 0" rpy="0 0 0"/>
-      <geometry><mesh filename="meshes/link3.stl" scale="1 1 1"/></geometry>
+      <origin xyz="0.000000 0.000000 0.000000" rpy="0.00000000 0.00000000 0.00000000"/>
+      <geometry><mesh filename="meshes/link3_structure.stl"/></geometry>
       <material name="cnc_silver"/>
+    </visual>
+    <visual>
+      <origin xyz="0.000000 0.000000 -0.003000" rpy="3.14159265 -0.00000000 -0.82338486"/>
+      <geometry><mesh filename="meshes/hsa40_rotor.stl"/></geometry>
+      <material name="hsa_gunmetal"/>
+    </visual>
+    <visual>
+      <origin xyz="0.224000 -0.000000 0.009400" rpy="-0.00000000 -0.00000000 -0.82338486"/>
+      <geometry><mesh filename="meshes/hsa16_stator.stl"/></geometry>
+      <material name="hsa_gunmetal"/>
     </visual>
     <collision>
       <origin xyz="0 0 0" rpy="0 0 0"/>
@@ -101,9 +136,14 @@
       <inertia ixx="0.000060" ixy="0.0" ixz="0.0" iyy="0.000070" iyz="0.0" izz="0.000050"/>
     </inertial>
     <visual>
-      <origin xyz="0 0 0" rpy="0 0 0"/>
-      <geometry><mesh filename="meshes/link4.stl" scale="1 1 1"/></geometry>
+      <origin xyz="0.000000 0.000000 0.000000" rpy="0.00000000 0.00000000 0.00000000"/>
+      <geometry><mesh filename="meshes/link4_structure.stl"/></geometry>
       <material name="cnc_silver"/>
+    </visual>
+    <visual>
+      <origin xyz="0.000000 0.000000 0.002500" rpy="-0.00000000 0.00000000 0.00000000"/>
+      <geometry><mesh filename="meshes/hsa16_rotor.stl"/></geometry>
+      <material name="hsa_gunmetal"/>
     </visual>
     <collision>
       <origin xyz="0 0 0" rpy="0 0 0"/>

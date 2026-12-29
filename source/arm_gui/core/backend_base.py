@@ -35,7 +35,9 @@ class SafetyLimits:
                  angle_limits: Optional[Dict[int, Tuple[float, float]]] = None,
                  max_speed_rpm: float = 30.0,
                  max_accel: float = 50.0,
-                 max_step_deg: float = 30.0):
+                 max_step_deg: float = 30.0,
+                 gripper_limits: Optional[Tuple[float, float]] = None):
+        self.gripper_limits = gripper_limits           # 夹爪电机原始角范围；None = 不限制
         self.angle_limits = dict(angle_limits or {})   # {joint_id: (min_deg, max_deg)}
         self.max_speed_rpm = float(max_speed_rpm)
         self.max_accel = float(max_accel)
@@ -163,6 +165,10 @@ class ArmBackend(QObject):
         """把夹爪当前位置设为闭合零点（掉电保存，需使能运动）。"""
         self.log_message.emit('warn', tr('Current backend does not support the gripper'))
 
+    def set_gripper_id(self, motor_id: int) -> None:
+        """连接期间切换夹爪模式时更新要轮询的夹爪电机 ID（0 = 无夹爪）。"""
+        return
+
     def set_poll_rate(self, hz: float) -> None:
         raise NotImplementedError
 
@@ -189,6 +195,37 @@ class ArmBackend(QObject):
                                        % (jid, step, self.safety.max_step_deg))
         return True, ''
 
+    # 遥测噪声/齿轮回差允许的越界量：示教样本在此范围内夹回限位，超过则拒绝
+    GRIPPER_LIMIT_TOL_DEG = 2.0
+
+    def validate_gripper_target(self, angle_deg: float,
+                                tolerance_deg: float = 0.0) -> Tuple[bool, str]:
+        """夹爪目标角范围校验（safety.gripper_limits 为 None 时不限制）。"""
+        lim = self.safety.gripper_limits
+        if lim is None or (lim[0] - tolerance_deg <= float(angle_deg)
+                           <= lim[1] + tolerance_deg):
+            return True, ''
+        return False, (tr('Gripper target %.2f° exceeds its range [%.0f, %.0f]°')
+                       % (angle_deg, lim[0], lim[1]))
+
+    def validate_gripper_reading(self, current: Optional[ArmState]) -> Tuple[bool, str]:
+        """有行程限制的夹爪：反馈缺失或读数在行程外（闭合零点未设）时不允许运动。
+
+        否则绝对角命令会让电机从错误的零点转过去，直接顶到机械限位。
+        """
+        lim = self.safety.gripper_limits
+        if lim is None:
+            return True, ''
+        g = current.gripper if current is not None else None
+        if g is None or not g.valid:
+            return False, tr('No gripper feedback; check its CAN ID and wiring')
+        tol = self.GRIPPER_LIMIT_TOL_DEG
+        if lim[0] - tol <= g.angle_deg <= lim[1] + tol:
+            return True, ''
+        return False, (tr('Gripper reads %.1f°, outside its range [%.0f, %.0f]°; '
+                          'close it and use "Set Closed Zero" first')
+                       % (g.angle_deg, lim[0], lim[1]))
+
     def clamp_motion_params(self, speed_rpm: float, accel: float) -> Tuple[float, float]:
         speed = max(0.5, min(float(speed_rpm), self.safety.max_speed_rpm))
         acc = max(1.0, min(float(accel), self.safety.max_accel))
@@ -209,5 +246,10 @@ register({
     'Current backend does not support lock/release joints': '当前后端不支持 锁定/释放 关节',
     'Current backend does not support streamed trajectories': '当前后端不支持流式轨迹',
     'Joint %d target %.2f° exceeds soft limit [%.1f, %.1f]°': '关节%d 目标 %.2f° 超出软限位 [%.1f, %.1f]°',
+    'Gripper target %.2f° exceeds its range [%.0f, %.0f]°': '夹爪目标 %.2f° 超出行程 [%.0f, %.0f]°',
+    'No gripper feedback; check its CAN ID and wiring': '没有夹爪反馈，请检查夹爪的 CAN ID 和接线',
+    'Gripper reads %.1f°, outside its range [%.0f, %.0f]°; '
+    'close it and use "Set Closed Zero" first':
+        '夹爪读数 %.1f° 不在行程 [%.0f, %.0f]° 内，请先把夹爪闭合并点「设为闭合零点」',
     'Joint %d single step %.1f° exceeds limit %.1f°': '关节%d 单次步进 %.1f° 超过上限 %.1f°',
 })

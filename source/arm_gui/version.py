@@ -5,8 +5,8 @@ Keep release numbers in this module so the running GUI and the Windows
 executable resource always report the same version.
 """
 
-APP_VERSION = '1.2'
-WINDOWS_VERSION = (1, 2, 0, 0)
+APP_VERSION = '1.3'
+WINDOWS_VERSION = (1, 3, 0, 0)
 WINDOWS_VERSION_STRING = '.'.join(str(part) for part in WINDOWS_VERSION)
 
 APP_NAME = 'ArmGUI'

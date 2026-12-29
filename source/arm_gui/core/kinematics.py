@@ -4,6 +4,7 @@
 Supports live switching between:
   * ``"none"``    — 无夹爪模式 (bare J4 wrist flange TCP & wide collision-free limits)
   * ``"ps_cafr"`` — 同轴行星涡旋自锁_三指手性超材料夹爪 (coaxial 3-finger metamaterial gripper TCP & limits)
+  * ``"two_finger"`` — 两指齿轮夹爪 (two-finger geared gripper TCP & limits)
 """
 from __future__ import annotations
 
@@ -25,7 +26,8 @@ Z0_WORLD_MM: float | None = 267.9
 
 GRIPPER_MODE_NONE = _chain.GRIPPER_MODE_NONE
 GRIPPER_MODE_PS_CAFR = _chain.GRIPPER_MODE_PS_CAFR
-GRIPPER_MODES = (GRIPPER_MODE_NONE, GRIPPER_MODE_PS_CAFR)
+GRIPPER_MODE_TWO_FINGER = _chain.GRIPPER_MODE_TWO_FINGER
+GRIPPER_MODES = _chain.GRIPPER_MODES
 
 FLANGE_TCP_J4_MM = _chain.FLANGE_TCP_J4_MM.copy()
 PS_CAFR_TCP_J4_MM = _chain.PS_CAFR_TCP_J4_MM.copy()
@@ -40,7 +42,7 @@ MODEL_LIMITS: Dict[int, Tuple[float, float]] = {}
 
 TCP_STATUS = (
     "CNC nominal links (0 / 224 / 224 mm), skyward 0° zero reference, "
-    "Z0_WORLD = 267.9 mm, selectable No-Gripper vs PS-CAFR 3-finger metamaterial gripper"
+    "Z0_WORLD = 267.9 mm, selectable No-Gripper / PS-CAFR 3-finger / two-finger gripper"
 )
 
 
@@ -56,7 +58,7 @@ def _compute_model_limits(
 
 
 def set_gripper_mode(mode: str | None) -> str:
-    """Switch active kinematics TCP and joint limits for ``'none'`` or ``'ps_cafr'``."""
+    """Switch active kinematics TCP and joint limits to one of ``GRIPPER_MODES``."""
     global _ACTIVE_GRIPPER_MODE, TCP_J4_MM, ACTIVE_MOTOR_LIMITS, L_TOOL_MM, MODEL_LIMITS
     norm = _chain.normalize_gripper_mode(mode)
     _ACTIVE_GRIPPER_MODE = norm
@@ -79,6 +81,28 @@ def get_active_urdf_path(mode: str | None = None) -> str:
 def get_mode_motor_limits_dict(mode: str | None = None) -> Dict[int, Tuple[float, float]]:
     lims = _chain.mode_motor_limits(_ACTIVE_GRIPPER_MODE if mode is None else mode)
     return {i + 1: (float(lims[i][0]), float(lims[i][1])) for i in range(4)}
+
+
+def gripper_opening_range(mode: str | None = None) -> Tuple[float, float]:
+    """Opening range in motor degrees (0 = closed) for the active or given mode."""
+    norm = _ACTIVE_GRIPPER_MODE if mode is None else _chain.normalize_gripper_mode(mode)
+    if norm == GRIPPER_MODE_TWO_FINGER:
+        return 0.0, _chain.TWO_FINGER_OPEN_DEG
+    return 0.0, 810.0
+
+
+def gripper_motor_limits(mode: str | None = None,
+                         reversed_dir: bool = False) -> Tuple[float, float] | None:
+    """Allowed raw gripper motor angles, or None when the mode has no hard range.
+
+    ``reversed_dir`` is for a two-finger gripper motor that opens in the negative
+    direction.
+    """
+    norm = _ACTIVE_GRIPPER_MODE if mode is None else _chain.normalize_gripper_mode(mode)
+    if norm != GRIPPER_MODE_TWO_FINGER:
+        return None
+    top = _chain.TWO_FINGER_OPEN_DEG
+    return (-top, 0.0) if reversed_dir else (0.0, top)
 
 
 # Initialize MODEL_LIMITS at import time
@@ -126,9 +150,7 @@ def world_z(z_model: float) -> float | None:
 
 def has_self_collision(motor_angles: Sequence[float]) -> bool:
     """Return True if the active gripper mode detects a coupled 3-D self-collision."""
-    if _ACTIVE_GRIPPER_MODE == GRIPPER_MODE_PS_CAFR:
-        return _chain.has_ps_cafr_self_collision(motor_angles)
-    return False
+    return _chain.has_gripper_self_collision(_ACTIVE_GRIPPER_MODE, motor_angles)
 
 
 def ik(x: float, y: float, z: float, pitch: float,

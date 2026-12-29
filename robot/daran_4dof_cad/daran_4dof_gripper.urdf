@@ -21,13 +21,13 @@
       <inertia ixx="1.0442e-02" ixy="-7.7256e-05" ixz="-3.3519e-03" iyy="1.6070e-02" iyz="-1.6698e-05" izz="1.4667e-02"/>
     </inertial>
     <visual>
-      <origin xyz="0 0 0" rpy="0 0 0"/>
+      <origin xyz="0.000000 0.000000 0.000000" rpy="0.00000000 0.00000000 0.00000000"/>
       <geometry><mesh filename="meshes/base_link_structure.stl"/></geometry>
       <material name="aluminium"/>
     </visual>
     <visual>
-      <origin xyz="0 0 0" rpy="0 0 0"/>
-      <geometry><mesh filename="meshes/base_link_motor.stl"/></geometry>
+      <origin xyz="0.000000 0.000000 0.152000" rpy="0.00000000 0.00000000 -1.57079633"/>
+      <geometry><mesh filename="meshes/hsa40_stator.stl"/></geometry>
       <material name="motor"/>
     </visual>
     <collision>
@@ -50,13 +50,18 @@
       <inertia ixx="2.6527e-03" ixy="-2.1700e-08" ixz="-5.5865e-09" iyy="2.0309e-03" iyz="-1.5045e-04" izz="2.0353e-03"/>
     </inertial>
     <visual>
-      <origin xyz="0 0 0" rpy="0 0 0"/>
+      <origin xyz="0.000000 0.000000 0.000000" rpy="0.00000000 0.00000000 0.00000000"/>
       <geometry><mesh filename="meshes/link1_structure.stl"/></geometry>
       <material name="aluminium"/>
     </visual>
     <visual>
-      <origin xyz="0 0 0" rpy="0 0 0"/>
-      <geometry><mesh filename="meshes/link1_motor.stl"/></geometry>
+      <origin xyz="0.000000 0.000000 0.003000" rpy="0.00000000 0.00000000 1.64081522"/>
+      <geometry><mesh filename="meshes/hsa40_rotor.stl"/></geometry>
+      <material name="motor"/>
+    </visual>
+    <visual>
+      <origin xyz="-0.000005 -0.052500 0.055000" rpy="1.57079633 -1.57079633 0.00000000"/>
+      <geometry><mesh filename="meshes/hsa40_stator.stl"/></geometry>
       <material name="motor"/>
     </visual>
     <collision>
@@ -75,13 +80,18 @@
       <inertia ixx="1.8502e-03" ixy="-1.8524e-07" ixz="-6.9041e-04" iyy="1.5369e-02" iyz="-1.5241e-08" izz="1.4926e-02"/>
     </inertial>
     <visual>
-      <origin xyz="0 0 0" rpy="0 0 0"/>
+      <origin xyz="0.000000 0.000000 0.000000" rpy="0.00000000 0.00000000 0.00000000"/>
       <geometry><mesh filename="meshes/link2_structure.stl"/></geometry>
       <material name="aluminium"/>
     </visual>
     <visual>
-      <origin xyz="0 0 0" rpy="0 0 0"/>
-      <geometry><mesh filename="meshes/link2_motor.stl"/></geometry>
+      <origin xyz="-0.000000 -0.000000 0.003000" rpy="-0.00000000 -0.00000000 1.23803192"/>
+      <geometry><mesh filename="meshes/hsa40_rotor.stl"/></geometry>
+      <material name="motor"/>
+    </visual>
+    <visual>
+      <origin xyz="0.224008 -0.000000 -0.045000" rpy="3.14159265 -0.00000000 1.23803192"/>
+      <geometry><mesh filename="meshes/hsa40_stator.stl"/></geometry>
       <material name="motor"/>
     </visual>
     <collision>
@@ -100,13 +110,18 @@
       <inertia ixx="9.9201e-04" ixy="-1.1930e-08" ixz="1.5906e-03" iyy="1.2090e-02" iyz="3.1432e-09" izz="1.1900e-02"/>
     </inertial>
     <visual>
-      <origin xyz="0 0 0" rpy="0 0 0"/>
+      <origin xyz="0.000000 0.000000 0.000000" rpy="0.00000000 0.00000000 0.00000000"/>
       <geometry><mesh filename="meshes/link3_structure.stl"/></geometry>
       <material name="aluminium"/>
     </visual>
     <visual>
-      <origin xyz="0 0 0" rpy="0 0 0"/>
-      <geometry><mesh filename="meshes/link3_motor.stl"/></geometry>
+      <origin xyz="0.000000 0.000000 -0.003000" rpy="3.14159265 -0.00000000 -0.82338486"/>
+      <geometry><mesh filename="meshes/hsa40_rotor.stl"/></geometry>
+      <material name="motor"/>
+    </visual>
+    <visual>
+      <origin xyz="0.224000 -0.000000 0.009400" rpy="-0.00000000 -0.00000000 -0.82338486"/>
+      <geometry><mesh filename="meshes/hsa16_stator.stl"/></geometry>
       <material name="motor"/>
     </visual>
     <collision>
@@ -125,13 +140,13 @@
       <inertia ixx="1.3589e-04" ixy="-1.0928e-09" ixz="-3.0637e-05" iyy="1.2043e-04" iyz="-1.0906e-09" izz="8.9370e-05"/>
     </inertial>
     <visual>
-      <origin xyz="0 0 0" rpy="0 0 0"/>
+      <origin xyz="0.000000 0.000000 0.000000" rpy="0.00000000 0.00000000 0.00000000"/>
       <geometry><mesh filename="meshes/link4_structure.stl"/></geometry>
       <material name="aluminium"/>
     </visual>
     <visual>
-      <origin xyz="0 0 0" rpy="0 0 0"/>
-      <geometry><mesh filename="meshes/link4_motor.stl"/></geometry>
+      <origin xyz="0.000000 0.000000 0.002500" rpy="-0.00000000 0.00000000 0.00000000"/>
+      <geometry><mesh filename="meshes/hsa16_rotor.stl"/></geometry>
       <material name="motor"/>
     </visual>
     <collision>

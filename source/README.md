@@ -1,4 +1,4 @@
-# Daran GUI 4DOF v1.2
+# Daran GUI 4DOF v1.3
 
 面向 DrEmpower 四轴机械臂的桌面控制 GUI。当前发布版只包含本机 USB-CAN 直连，不包含 SSH、论文实验数据、自动分拣或 YOLO 工具。
 
@@ -10,8 +10,8 @@
 - Manual Point Recorder 手动记录机械臂点位。
 - 示教轨迹录制、保存、加载和连续回放。
 - 独立 Set Zero 工具，可安全地为选定的机械臂关节设置零点。
-- 内置四轴正/逆运动学（朝天 `0°` 电机零位、CNC `0 / 224 / 224 mm` 连杆）、双末端夹爪模式切换（**无夹爪模式** vs **同轴行星涡旋自锁_三指手性超材料夹爪**）与动态防撞软限位。
-- 内置双模式 URDF 模型（`urdf/daran_4dof_ps_cafr.urdf` 与 `urdf/daran_4dof_no_gripper.urdf`）及实时三维 URDF 预览窗口。
+- 内置四轴正/逆运动学（朝天 `0°` 电机零位、CNC `0 / 224 / 224 mm` 连杆）、三种末端模式切换（**无夹爪**、**同轴行星涡旋自锁_三指手性超材料夹爪**、**两指齿轮夹爪**）与动态防撞软限位。
+- 内置三种末端的 URDF 模型（`urdf/daran_4dof_ps_cafr.urdf`、`urdf/daran_4dof_two_finger.urdf`、`urdf/daran_4dof_no_gripper.urdf`），三维窗口跟随实机反馈角度运动。
 
 ## 运行环境
 
@@ -54,8 +54,8 @@ build_exe.bat
 PyInstaller。产物是单文件 `dist/ArmGUI.exe`；目标电脑不需要安装 Python、
 PySide6 或项目依赖。USB-CAN 和 RealSense 硬件仍需要相应的 Windows 驱动。
 
-正式的 v1.2 可执行程序在 GitHub Releases 中以
-`ArmGUI-v1.2-windows-x64.exe` 发布，不提交进 Git 源码历史。
+正式的 v1.3 可执行程序在 GitHub Releases 中以
+`ArmGUI-v1.3-windows-x64.exe` 发布，不提交进 Git 源码历史。
 
 ## 目录说明
 
@@ -65,7 +65,7 @@ config.json             首次运行后生成的本机配置（不提交到 Git�
 arm_gui/core/           CAN 后端、运动学、标定和状态模型
 arm_gui/ui/             PySide6 界面（含三维 URDF 实时预览窗口）
 arm_gui/vendor/         DrEmpower 厂商协议库
-urdf/                   双末端模式 URDF 模型与轻量化二进制 STL 网格
+urdf/                   各末端模式的 URDF 模型与二进制 STL 网格
 calibration/target/     三维标定模型和标定板资源
 ```
 

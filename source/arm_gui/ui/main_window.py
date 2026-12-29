@@ -25,6 +25,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from ..core import kinematics
 from ..core.backend_base import ArmBackend, SafetyLimits
 from ..core.config import AppConfig
 from ..core.state import ArmState
@@ -32,6 +33,7 @@ from ..i18n import register, tr
 from ..version import APP_VERSION
 from .camera_panel import CameraPanel
 from .connection_panel import ConnectionPanel
+from .gripper_modes import mode_label, mode_short_label
 from .joint_panel import JointPanel
 from .style import FG_FAINT, GREEN, YELLOW
 from .telemetry_panel import TelemetryPanel
@@ -105,6 +107,9 @@ class MainWindow(QMainWindow):
         self._teach_dialog = None
         self._set_zero_dialog = None
         self._urdf_dialog = None
+        # 三维模型用的最近一次实机角度（1-4 = J1-J4，'grip' = 夹爪原始角）。
+        # 断线后保留，直到用户改目标或重新连接，避免模型突然跳到目标值。
+        self._urdf_live_pose: dict = {}
         self._last_state_received_monotonic = 0.0
         self._teach_playback_timer = QTimer(self)
         self._teach_playback_timer.setSingleShot(True)
@@ -227,7 +232,8 @@ class MainWindow(QMainWindow):
         self.cfg.apply_gripper_mode(self.cfg.gripper.mode)
         self.joint_panel = JointPanel(
             self.cfg.joints, self.cfg.safety,
-            gripper_mode=self.cfg.gripper.mode, parent=self)
+            gripper_mode=self.cfg.gripper.mode,
+            gripper_limits=self.cfg.gripper_limits, parent=self)
         self.joint_panel.move_requested.connect(self._on_move_requested)
         self.joint_panel.jog_requested.connect(self._on_jog_requested)
         self.joint_panel.cartesian_requested.connect(self._on_cartesian_requested)
@@ -293,6 +299,12 @@ class MainWindow(QMainWindow):
         act_urdf.triggered.connect(self._on_urdf_preview)
         m_calib.addAction(act_urdf)
         self._act_urdf = act_urdf
+        act_reverse = QAction(tr('Two-Finger Gripper Opens in Negative Direction'), self)
+        act_reverse.setCheckable(True)
+        act_reverse.setChecked(self.cfg.gripper.two_finger_reversed)
+        act_reverse.toggled.connect(self._on_gripper_reversed_toggled)
+        m_calib.addAction(act_reverse)
+        self._act_grip_reversed = act_reverse
         m_calib.addSeparator()
 
         act_handeye = QAction(tr('Hand-Eye Calibration…'), self)
@@ -450,30 +462,67 @@ class MainWindow(QMainWindow):
     def _on_set_zero_dialog_finished(self, _result: int = 0) -> None:
         self._set_zero_dialog = None
 
-    def _current_urdf_pose_source(self) -> tuple[list[float], float, str]:
-        """Return (motor_deg[4], gripper_deg, description) for the 3D URDF preview."""
+    def _gripper_opening(self, raw_deg: float) -> float:
+        """Raw gripper motor angle -> opening angle shown by the 3D model (0 = closed)."""
+        reverse = (self.cfg.gripper.mode == 'two_finger'
+                   and self.cfg.gripper.two_finger_reversed)
+        return -float(raw_deg) if reverse else float(raw_deg)
+
+    def _current_urdf_pose_source(self) -> tuple[list[float], float, str, str]:
+        """Return (motor_deg[4], gripper opening, description, status) for the 3D model.
+
+        status: 'live' = every motor follows its feedback, 'warn' = part of the pose
+        is held or unknown, 'offline' = console targets.  While connected the model
+        never shows target inputs as if they were the arm's real joint angles.
+        """
+        live = self._urdf_live_pose
+        has_grip = self.cfg.gripper.mode != 'none'
+        grip_target = self._gripper_opening(self.joint_panel.grip_spin.value())
+        if not live:
+            tgts = self.joint_panel.all_targets()
+            motors = [float(tgts.get(jid, 0.0)) for jid in (1, 2, 3, 4)]
+            if grip_target == 0.0 and self.cfg.gripper.mode == 'ps_cafr':
+                grip_target = 405.0
+            if self._connected:
+                return motors, grip_target, tr(
+                    'Connected, waiting for the first joint feedback'), 'warn'
+            return motors, grip_target, tr(
+                'Source: Console target inputs (offline preview)'), 'offline'
+
+        motors = [live.get(jid, 0.0) for jid in (1, 2, 3, 4)]
+        opening = (self._gripper_opening(live['grip']) if 'grip' in live
+                   else grip_target)
+        if not self._connected:
+            return motors, opening, tr(
+                'Disconnected: showing the last arm pose (edit a target to preview targets)'), 'warn'
+
         st = self._last_state
-        if st is not None:
-            motors = []
-            all_valid = True
-            for jid in (1, 2, 3, 4):
-                r = st.joint(jid)
-                if r is None or not r.valid:
-                    all_valid = False
-                    break
-                motors.append(float(r.angle_deg))
-            if all_valid:
-                g = st.gripper
-                g_deg = (float(g.angle_deg)
-                         if (g is not None and g.valid)
-                         else float(self.joint_panel.grip_spin.value()))
-                return motors, g_deg, tr('Source: Live CAN telemetry (J1-J4 online)')
-        tgts = self.joint_panel.all_targets()
-        motors = [float(tgts.get(jid, 0.0)) for jid in (1, 2, 3, 4)]
-        g_deg = float(self.joint_panel.grip_spin.value())
-        if g_deg == 0.0 and not self._connected:
-            g_deg = 405.0
-        return motors, g_deg, tr('Source: Console target inputs (offline preview)')
+        notes = []
+        # The CAN worker is silent while it e.g. writes a zero point to flash.
+        age = time.monotonic() - self._last_state_received_monotonic
+        if age > max(0.6, 3.0 / max(0.1, float(self.cfg.can.poll_hz))):
+            notes.append(tr('No new feedback for %.1f s: the model may lag behind the arm')
+                         % age)
+        lost = [f'J{jid}' for jid in (1, 2, 3, 4)
+                if st is None or st.joint(jid) is None or not st.joint(jid).valid]
+        if lost:
+            notes.append(tr('No feedback from %s: the model holds the last known angle')
+                         % ', '.join(lost))
+        if has_grip:
+            g = st.gripper if st is not None else None
+            lo, hi = kinematics.gripper_opening_range(self.cfg.gripper.mode)
+            if g is None or not g.valid:
+                notes.append(tr('No gripper feedback (CAN ID %d): gripper opening is not live')
+                             % self.cfg.gripper.motor_id)
+            elif (self.cfg.gripper_limits is not None
+                  and not lo - 2.0 <= opening <= hi + 2.0):
+                notes.append(tr('Gripper reads %.1f°, outside its stroke: set the closed '
+                                'zero, or change its direction in the menu')
+                             % g.angle_deg)
+        if notes:
+            return motors, opening, '\n'.join(notes), 'warn'
+        return motors, opening, tr('Source: live arm feedback (J1-J4%s)') % (
+            tr(' + gripper') if has_grip else ''), 'live'
 
     def _on_urdf_preview(self) -> None:
         """Open or raise the non-modal 3D URDF preview dialog."""
@@ -501,9 +550,18 @@ class MainWindow(QMainWindow):
         self._urdf_dialog = None
 
     def _on_targets_changed_for_urdf(self) -> None:
-        dlg = self._urdf_dialog
-        if dlg is not None and not self._connected:
-            dlg.sync_from_console()
+        if self._connected:
+            return
+        self._urdf_live_pose = {}
+        if self._urdf_dialog is not None:
+            self._urdf_dialog.sync_from_console()
+
+    def _remember_live_pose(self, state: ArmState) -> None:
+        for r in state.joints:
+            if r.joint_id in (1, 2, 3, 4) and r.valid:
+                self._urdf_live_pose[r.joint_id] = float(r.angle_deg)
+        if state.gripper is not None and state.gripper.valid:
+            self._urdf_live_pose['grip'] = float(state.gripper.angle_deg)
 
     def _on_teach_playback(self) -> None:
         """Open teach dialog for manual drag recording and trajectory playback."""
@@ -726,6 +784,14 @@ class MainWindow(QMainWindow):
             if gripper is not None and not math.isfinite(float(gripper)):
                 return False, (tr('Teach playback rejected: sample %d has a non-finite gripper angle')
                                % idx)
+            if gripper is not None and self.backend is not None:
+                ok, reason = self.backend.validate_gripper_target(
+                    float(gripper), self.backend.GRIPPER_LIMIT_TOL_DEG)
+                if ok and idx == 0:
+                    ok, reason = self.backend.validate_gripper_reading(self._last_state)
+                if not ok:
+                    return False, (tr('Teach playback rejected: sample %d: %s')
+                                   % (idx, reason))
         return True, ''
 
     def _start_teach_playback(self, frames: list[dict], loops: int,
@@ -1101,42 +1167,41 @@ class MainWindow(QMainWindow):
     def _refresh_limits_statusbar(self) -> None:
         limits = ', '.join('J%d[%.0f, %.0f]' % (j.joint_id, j.min_deg, j.max_deg)
                            for j in self.cfg.joints)
-        mode_tag = (tr('No Gripper')
-                    if self.cfg.gripper.mode == 'none'
-                    else tr('PS-CAFR Gripper'))
+        mode_tag = mode_short_label(self.cfg.gripper.mode)
         self.sb_limits.setText(
             tr('Mode: %s | Soft limits (°): %s | Step ≤%.0f° | Speed ≤%.0f r/min')
             % (mode_tag, limits, self.cfg.safety.max_step_deg,
                self.cfg.safety.max_speed_rpm))
 
     def _on_gripper_mode_changed(self, mode: str) -> None:
-        """Switch between No-Gripper mode and PS-CAFR 3-Finger Gripper mode."""
+        """Switch the end-effector: no gripper, PS-CAFR 3-finger or two-finger."""
         if self._is_teach_busy() or (
                 self.backend is not None and self.backend.is_setting_zero()):
             self.telemetry.append_log(
                 'warn', tr('Gripper mode switch rejected: teach or zero-setting operation is active'))
-            self.joint_panel.apply_gripper_mode(self.cfg.gripper.mode, self.cfg.joints)
+            self.joint_panel.apply_gripper_mode(
+                self.cfg.gripper.mode, self.cfg.joints, self.cfg.gripper_limits)
             return
 
-        from ..core import kinematics
         norm = self.cfg.apply_gripper_mode(mode)
-        self.joint_panel.apply_gripper_mode(norm, self.cfg.joints)
+        self.joint_panel.apply_gripper_mode(
+            norm, self.cfg.joints, self.cfg.gripper_limits)
         self.telemetry.set_gripper_mode(norm)
         self._refresh_limits_statusbar()
         if self.backend is not None:
             self.backend.safety.angle_limits = self.cfg.angle_limits
+            self.backend.safety.gripper_limits = self.cfg.gripper_limits
+            self.backend.set_gripper_id(
+                0 if norm == 'none' else self.cfg.gripper.motor_id)
 
         limits_str = ', '.join('J%d[%.0f, %.0f]' % (j.joint_id, j.min_deg, j.max_deg)
                                for j in self.cfg.joints)
-        mode_label = (tr('No Gripper (Flange Only)')
-                      if norm == kinematics.GRIPPER_MODE_NONE
-                      else tr('PS-CAFR 3-Finger Metamaterial Gripper'))
         tcp = kinematics.TCP_J4_MM
         urdf_name = os.path.basename(kinematics.get_active_urdf_path(norm))
         self.telemetry.append_log(
             'info',
             tr('Switched gripper mode → %s | URDF=%s | TCP=[%.1f, %.1f, %.1f] mm | Limits: %s')
-            % (mode_label, urdf_name, tcp[0], tcp[1], tcp[2], limits_str))
+            % (mode_label(norm), urdf_name, tcp[0], tcp[1], tcp[2], limits_str))
         if self._urdf_dialog is not None:
             self._urdf_dialog.sync_from_console(mode=norm, _state=self._last_state)
 
@@ -1157,6 +1222,22 @@ class MainWindow(QMainWindow):
                     tr('Warning: current joint reading exceeds new mode soft limits (%s)')
                     % '; '.join(out_j))
 
+        self._save_config()
+        self._update_ui_state()
+
+    def _on_gripper_reversed_toggled(self, checked: bool) -> None:
+        """Two-finger gripper: its motor angle decreases (True) or increases to open."""
+        self.cfg.gripper.two_finger_reversed = bool(checked)
+        limits = self.cfg.gripper_limits
+        self.joint_panel.apply_gripper_mode(
+            self.cfg.gripper.mode, self.cfg.joints, limits)
+        if self.backend is not None:
+            self.backend.safety.gripper_limits = limits
+        if limits is not None:
+            self.telemetry.append_log(
+                'info', tr('Two-finger gripper motor range: %.0f° to %.0f°') % limits)
+        if self._urdf_dialog is not None:
+            self._urdf_dialog.sync_from_console()
         self._save_config()
 
     # ================= 后端生命周期 =================
@@ -1181,6 +1262,7 @@ class MainWindow(QMainWindow):
             max_speed_rpm=self.cfg.safety.max_speed_rpm,
             max_accel=self.cfg.safety.max_accel,
             max_step_deg=self.cfg.safety.max_step_deg,
+            gripper_limits=self.cfg.gripper_limits,
         )
         backend.state_updated.connect(self._on_state_updated)
         backend.connection_changed.connect(self._on_connection_changed)
@@ -1254,6 +1336,7 @@ class MainWindow(QMainWindow):
                                 else self.cfg.gripper.motor_id)
         params['gripper_speed_rpm'] = self.cfg.gripper.default_speed_rpm
         params['gripper_accel'] = self.cfg.gripper.default_accel
+        self._urdf_live_pose = {}
         self.backend = backend
         self._pending_kind = kind
         self.conn_panel.set_state('connecting', tr('Establishing connection…'), kind=kind)
@@ -1317,6 +1400,8 @@ class MainWindow(QMainWindow):
         set_zero = self._set_zero_dialog
         if set_zero is not None:
             set_zero.observe_state(None)
+        if self._urdf_dialog is not None:
+            self._urdf_dialog.sync_from_console()
         self._update_ui_state()
 
     def _on_state_updated(self, state: ArmState) -> None:
@@ -1324,6 +1409,7 @@ class MainWindow(QMainWindow):
             return                      # 已被 teardown 的旧后端残余信号
         self._last_state = state
         self._last_state_received_monotonic = time.monotonic()
+        self._remember_live_pose(state)
         # Keep retrying queued teach playback start on each telemetry tick,
         # so async lock/enable transitions do not require an extra button click.
         if self._teach_playback_request is not None:
@@ -1643,7 +1729,6 @@ class MainWindow(QMainWindow):
         if not self._motion_ready():
             self.telemetry.append_log('warn', tr('Point move rejected: not connected or motion not enabled'))
             return
-        from ..core import kinematics
         st = self._last_state
         motors = []
         for jid in (1, 2, 3, 4):
@@ -1700,8 +1785,7 @@ class MainWindow(QMainWindow):
         if not self._motion_ready():
             self.telemetry.append_log('warn', tr('Command rejected: not connected or motion not enabled'))
             return
-        # Coupled 3-D gripper-vs-Link2 self-collision gate in PS-CAFR mode
-        from ..core import kinematics
+        # Coupled 3-D gripper-vs-Link2 self-collision gate of the active gripper mode
         merged_m = []
         for jid in (1, 2, 3, 4):
             if jid in angles:
@@ -1711,7 +1795,7 @@ class MainWindow(QMainWindow):
                 if rj is not None and rj.valid:
                     merged_m.append(float(rj.angle_deg))
         if len(merged_m) == 4 and kinematics.has_self_collision(merged_m):
-            reason_col = tr('Coupled J3/J4 self-collision risk between PS-CAFR gripper and upper arm')
+            reason_col = tr('Coupled J3/J4 self-collision risk between the gripper and the upper arm')
             self.telemetry.append_log('error', tr('Command rejected: %s') % reason_col)
             self.sb_error.setText(reason_col)
             return
@@ -1769,6 +1853,8 @@ class MainWindow(QMainWindow):
         # 急停：仅未连接时禁用（样式保持红色，见 QSS #estopButton:disabled）
         self.btn_estop.setEnabled(connected)
         self.joint_panel.set_mode_selector_enabled(controls_idle)
+        self._act_grip_reversed.setEnabled(
+            controls_idle and self.cfg.gripper.mode == 'two_finger')
         self.joint_panel.set_connected(connected)
         self.joint_panel.set_motion_allowed(enabled)
         recorder = self._point_recorder_dialog
@@ -1945,8 +2031,23 @@ register({
     'Backend: not connected': '后端: 未连接',
     'Soft limits (°): %s | Step ≤%.0f° | Speed ≤%.0f r/min':
         '软限位(°): %s | 单步≤%.0f° | 速度≤%.0f r/min',
-    'No Gripper': '无夹爪',
-    'PS-CAFR Gripper': '同轴三指超材料夹爪',
+    'Two-Finger Gripper Opens in Negative Direction': '两指夹爪：电机反转时张开',
+    'Two-finger gripper motor range: %.0f° to %.0f°': '两指夹爪电机行程：%.0f° 到 %.0f°',
+    'Connected, waiting for the first joint feedback': '已连接，等待第一帧关节反馈',
+    'Disconnected: showing the last arm pose (edit a target to preview targets)':
+        '已断开：显示实机最后的姿态（修改任一目标角后改为预览目标）',
+    'No new feedback for %.1f s: the model may lag behind the arm':
+        '%.1f 秒没有新的反馈：模型可能落后于实机',
+    'No feedback from %s: the model holds the last known angle':
+        '%s 没有反馈：模型保持最后一次读到的角度',
+    'No gripper feedback (CAN ID %d): gripper opening is not live':
+        '没有夹爪反馈（CAN ID %d）：模型的夹爪开度不是实时的',
+    'Gripper reads %.1f°, outside its stroke: set the closed '
+    'zero, or change its direction in the menu':
+        '夹爪读数 %.1f° 超出行程：请设闭合零点，或在菜单里改夹爪方向',
+    'Source: live arm feedback (J1-J4%s)': '数据来源：实机反馈（J1-J4%s）',
+    ' + gripper': ' + 夹爪',
+    'Teach playback rejected: sample %d: %s': '示教回放被拒绝：第 %d 个样本：%s',
     'Mode: %s | Soft limits (°): %s | Step ≤%.0f° | Speed ≤%.0f r/min':
         '模式: %s | 软限位(°): %s | 单步≤%.0f° | 速度≤%.0f r/min',
     'Gripper mode switch rejected: teach or zero-setting operation is active':
@@ -1959,8 +2060,8 @@ register({
         '夹爪命令被拒绝：当前处于无夹爪模式',
     'Gripper zero rejected: No-Gripper mode is active':
         '夹爪置零被拒绝：当前处于无夹爪模式',
-    'Coupled J3/J4 self-collision risk between PS-CAFR gripper and upper arm':
-        '同轴超材料夹爪与大臂存在 J3/J4 耦合自碰撞风险',
+    'Coupled J3/J4 self-collision risk between the gripper and the upper arm':
+        '夹爪与大臂存在 J3/J4 耦合自碰撞风险',
     'Failed to create %s backend: %s': '创建 %s 后端失败: %s',
     'Backend creation failed: %s': '后端创建失败: %s',
     'Only local CAN connection is available': '仅提供本机 CAN 连接',
@@ -2063,7 +2164,6 @@ register({
     'Teach playback stopped: E-stop': '示教回放已停止：已急停',
     'Teach playback stopped by user': '示教回放已由用户停止',
     '3D URDF Preview…': '三维 URDF 预览…',
-    'Source: Live CAN telemetry (J1-J4 online)': '数据来源：CAN 实时遥测（J1~J4 在线）',
     'Source: Console target inputs (offline preview)': '数据来源：主界面目标输入框（离线预览）',
     'Switched gripper mode → %s | URDF=%s | TCP=[%.1f, %.1f, %.1f] mm | Limits: %s':
         '已切换夹爪模式 → %s | URDF=%s | TCP=[%.1f, %.1f, %.1f] mm | 软限位: %s',

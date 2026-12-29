@@ -95,6 +95,7 @@ class CanBackend(ArmBackend):
         self._joint_names: List[str] = []
         self._poll_hz = 20.0
         self._gripper_id = 0            # 夹爪电机 CAN ID（0 = 未配置）
+        self._requested_gripper_id = 0  # GUI 请求的 ID，由工作线程在轮询间隙生效
         self._gripper_speed = 10.0
         self._gripper_accel = 20.0
 
@@ -162,6 +163,7 @@ class CanBackend(ArmBackend):
         self._joint_names = names
         self._poll_hz = float(params.get('poll_hz', 20.0))
         self._gripper_id = int(params.get('gripper_id', 0))
+        self._requested_gripper_id = self._gripper_id
         self._gripper_speed = float(params.get('gripper_speed_rpm', 10.0))
         self._gripper_accel = float(params.get('gripper_accel', 20.0))
 
@@ -473,8 +475,18 @@ class CanBackend(ArmBackend):
                     'error', tr('Trajectory command rejected: non-finite target'))
                 return None
             else:
+                ok, reason = self.validate_gripper_target(
+                    gripper_deg, self.GRIPPER_LIMIT_TOL_DEG)
+                if not ok:
+                    self.log_message.emit(
+                        'error', tr('Trajectory command rejected: %s') % reason)
+                    return None
+                target = float(gripper_deg)
+                lim = self.safety.gripper_limits
+                if lim is not None:
+                    target = max(lim[0], min(lim[1], target))
                 id_list.append(self._gripper_id)
-                angle_list.append(float(gripper_deg))
+                angle_list.append(target)
         return id_list, angle_list
 
     def estop(self) -> None:
@@ -582,6 +594,15 @@ class CanBackend(ArmBackend):
         self._wake_event.set()
         self.log_message.emit('info', tr('Poll rate set to %.1f Hz') % self._poll_hz)
 
+    def set_gripper_id(self, motor_id: int) -> None:
+        """更换轮询的夹爪电机 ID；工作线程在下一轮开始时生效，不发送任何命令。"""
+        motor_id = int(motor_id)
+        if motor_id and (not 1 <= motor_id <= 63 or motor_id in self._joint_ids):
+            self.log_message.emit(
+                'error', tr('Gripper ID %d is invalid or duplicates an arm joint ID') % motor_id)
+            return
+        self._requested_gripper_id = motor_id
+
     def gripper_command(self, angle_deg: float,
                         speed_rpm: Optional[float] = None,
                         accel: Optional[float] = None) -> None:
@@ -596,6 +617,8 @@ class CanBackend(ArmBackend):
             self.log_message.emit('warn', tr('Gripper command rejected: motion not enabled'))
             return
         if self._manual_motion_blocked('Gripper command'):
+            return
+        if not self._gripper_target_allowed(angle_deg):
             return
         speed = self._gripper_speed if speed_rpm is None else float(speed_rpm)
         acc = self._gripper_accel if accel is None else float(accel)
@@ -624,6 +647,8 @@ class CanBackend(ArmBackend):
             return
         if self._manual_motion_blocked('Adaptive gripper command'):
             return
+        if not self._gripper_target_allowed(angle_deg):
+            return
         if speed_rpm <= 0.0 or torque_nm <= 0.0:
             self.log_message.emit(
                 'error', 'Adaptive gripper speed and torque must be positive')
@@ -632,6 +657,14 @@ class CanBackend(ArmBackend):
                 ('gripper_adaptive', float(angle_deg), float(speed_rpm),
                  float(torque_nm)), 'Adaptive gripper command'):
             return
+
+    def _gripper_target_allowed(self, angle_deg: float) -> bool:
+        ok, reason = self.validate_gripper_target(angle_deg)
+        if ok:
+            ok, reason = self.validate_gripper_reading(self._last_state)
+        if not ok:
+            self.log_message.emit('error', tr('Command rejected: %s') % reason)
+        return ok
 
     def gripper_set_zero(self) -> None:
         """把夹爪当前位置设为闭合零点（仅夹爪电机，掉电保存，需使能运动）。"""
@@ -859,6 +892,8 @@ class CanBackend(ArmBackend):
             self._process_commands()
             if self._stop_event.is_set():
                 return tr('Disconnected')
+
+            self._gripper_id = self._requested_gripper_id
 
             # ---- 状态轮询（latency 统计本轮全部串口耗时）----
             t_io = time.monotonic()
@@ -1268,6 +1303,8 @@ class CanBackend(ArmBackend):
                     return
                 if self._manual_motion_blocked('Queued gripper command'):
                     return
+                if not self._gripper_target_allowed(angle):   # 排队期间可能切换了夹爪模式
+                    return
                 self._motion_may_be_active = True
                 ok = dr.set_angle(id_num=self._gripper_id, angle=float(angle),
                                   speed=speed, param=acc, mode=1)
@@ -1283,6 +1320,8 @@ class CanBackend(ArmBackend):
                         'warn', tr('Motion not enabled; queued gripper command dropped'))
                     return
                 if self._manual_motion_blocked('Queued adaptive gripper command'):
+                    return
+                if not self._gripper_target_allowed(angle):
                     return
                 self._motion_may_be_active = True
                 ok = dr.set_angle_adaptive(
@@ -1815,6 +1854,7 @@ register({
         '连续 %d 轮读取全部超时/失败，判定连接丢失',
     '!!! E-stop (broadcast) sent !!!': '!!! 急停(广播)已发出 !!!',
     'Gripper not configured (gripper.motor_id=0)': '夹爪未配置（gripper.motor_id=0）',
+    'Gripper ID %d is invalid or duplicates an arm joint ID': '夹爪 ID %d 无效或与机械臂关节 ID 重复',
     'Gripper command rejected: backend not connected': '夹爪命令被拒绝：后端未连接',
     'Gripper command rejected: motion not enabled': '夹爪命令被拒绝：运动未使能',
     'Gripper zero rejected: backend not connected': '夹爪置零被拒绝：后端未连接',

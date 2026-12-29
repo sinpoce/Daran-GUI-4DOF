@@ -20,6 +20,7 @@ from ..core import kinematics
 from ..core.config import JointConfig, SafetyConfig
 from ..core.state import ArmState, JointReading
 from ..i18n import get_language, register, tr
+from .gripper_modes import populate_mode_combo
 from .style import mono_font
 from .widgets import Sparkline, repolish
 
@@ -238,12 +239,13 @@ class JointPanel(QWidget):
     cartesian_requested = Signal(float, float, float)   # X,Y,Z[mm]（Pitch 保持当前）
     gripper_move_requested = Signal(float)          # 夹爪电机目标角（绝对角）
     gripper_zero_requested = Signal()               # 设当前为夹爪闭合零点
-    gripper_mode_changed = Signal(str)              # 'none' | 'ps_cafr'
+    gripper_mode_changed = Signal(str)              # kinematics.GRIPPER_MODES 之一
     urdf_preview_requested = Signal()               # 打开三维 URDF 模型预览窗口
     targets_changed = Signal()                      # 目标输入框或夹爪目标角变化（供 3D 预览实时联动）
 
     def __init__(self, joints, safety: SafetyConfig,
                  gripper_mode: str = kinematics.GRIPPER_MODE_PS_CAFR,
+                 gripper_limits=None,
                  parent: Optional[QWidget] = None):
         super().__init__(parent)
         self._last_state: Optional[ArmState] = None
@@ -350,10 +352,7 @@ class JointPanel(QWidget):
         mode_lbl = QLabel(tr('Gripper Mode'))
         mode_lbl.setObjectName('dimLabel')
         self.grip_mode_combo = QComboBox()
-        self.grip_mode_combo.addItem(
-            tr('No Gripper (Flange Only)'), kinematics.GRIPPER_MODE_NONE)
-        self.grip_mode_combo.addItem(
-            tr('PS-CAFR 3-Finger Metamaterial Gripper'), kinematics.GRIPPER_MODE_PS_CAFR)
+        populate_mode_combo(self.grip_mode_combo)
         self.grip_mode_combo.setMinimumWidth(252)
         self.grip_mode_combo.setToolTip(
             tr('Switch end-effector configuration to update TCP and J1-J4 safety limits'))
@@ -378,9 +377,6 @@ class JointPanel(QWidget):
         self.grip_spin.setMinimumWidth(96)
         self.grip_spin.valueChanged.connect(lambda _v: self.targets_changed.emit())
         self.btn_grip_go = QPushButton(tr('Set Gripper Angle'))
-        self.btn_grip_go.setToolTip(
-            tr('Move the gripper motor to the given angle '
-               '(0° = closed zero, full stroke 810°; motion enable required)'))
         self.btn_grip_go.setEnabled(False)
         self.btn_grip_go.clicked.connect(
             lambda: self.gripper_move_requested.emit(float(self.grip_spin.value())))
@@ -412,19 +408,27 @@ class JointPanel(QWidget):
         lay.addLayout(cart_bar, 0)
         lay.addLayout(grip_bar, 0)
 
-        self.apply_gripper_mode(gripper_mode, joints)
+        self.apply_gripper_mode(gripper_mode, joints, gripper_limits)
 
     def _on_mode_combo_changed(self, idx: int) -> None:
         data = self.grip_mode_combo.itemData(idx)
         if data:
             self.gripper_mode_changed.emit(str(data))
 
-    def apply_gripper_mode(self, mode: str, joints) -> None:
-        """Update combo selection, J1-J4 card spin ranges/badges, and gripper controls."""
-        norm = (kinematics.GRIPPER_MODE_NONE
-                if mode == kinematics.GRIPPER_MODE_NONE
-                else kinematics.GRIPPER_MODE_PS_CAFR)
+    def apply_gripper_mode(self, mode: str, joints, gripper_limits=None) -> None:
+        """Update combo selection, J1-J4 card spin ranges/badges, and gripper controls.
+
+        ``gripper_limits`` is the allowed raw motor range, or None for a gripper
+        without a hard range.
+        """
+        norm = mode if mode in kinematics.GRIPPER_MODES else kinematics.GRIPPER_MODE_PS_CAFR
         self._gripper_mode = norm
+        lo, hi = gripper_limits if gripper_limits is not None else (-810.0, 810.0)
+        self.grip_spin.setRange(lo, hi)
+        self.btn_grip_go.setToolTip(
+            tr('Move the gripper motor to the given angle '
+               '(0° = closed zero, full stroke %.0f°; motion enable required)')
+            % max(abs(lo), abs(hi)))
 
         self.grip_mode_combo.blockSignals(True)
         idx = self.grip_mode_combo.findData(norm)
@@ -559,8 +563,6 @@ register({
     'keeping the current pitch (motion enable required)':
         '通过解析逆解把末端移动到给定 XYZ，Pitch 保持当前值（需使能运动）',
     'Gripper Mode': '夹爪模式',
-    'No Gripper (Flange Only)': '无夹爪模式（仅腕部法兰）',
-    'PS-CAFR 3-Finger Metamaterial Gripper': '同轴行星涡旋自锁_三指手性超材料夹爪',
     'Switch end-effector configuration to update TCP and J1-J4 safety limits':
         '切换末端夹爪构型以同步更新 TCP 偏置与 J1~J4 防撞软限位',
     '3D URDF': '三维 URDF',
@@ -570,8 +572,8 @@ register({
     'Current gripper motor angle': '夹爪电机当前角度',
     'Set Gripper Angle': '设定夹爪角度',
     'Move the gripper motor to the given angle '
-    '(0° = closed zero, full stroke 810°; motion enable required)':
-        '把夹爪电机转到给定角度（0°=闭合零点，满行程 810°；需使能运动）',
+    '(0° = closed zero, full stroke %.0f°; motion enable required)':
+        '把夹爪电机转到给定角度（0°=闭合零点，满行程 %.0f°；需使能运动）',
     'Set Closed Zero': '设为闭合零点',
     'Set the current gripper position as the closed zero point '
     '(persisted; close the gripper first)':

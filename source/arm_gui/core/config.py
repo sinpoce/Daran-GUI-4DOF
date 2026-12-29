@@ -61,10 +61,11 @@ class UiConfig:
 
 @dataclass
 class GripperConfig:
-    mode: str = 'ps_cafr'         # 'none' = 无夹爪模式 | 'ps_cafr' = 同轴行星涡旋自锁_三指手性超材料夹爪
+    mode: str = 'ps_cafr'         # 'none' = 无夹爪模式 | 'ps_cafr' = 同轴行星涡旋自锁_三指手性超材料夹爪 | 'two_finger' = 两指齿轮夹爪
     motor_id: int = 6             # 夹爪电机 CAN ID（2026-07-18 扫描确认为 6；0=禁用）
     default_speed_rpm: float = 10.0
     default_accel: float = 20.0
+    two_finger_reversed: bool = False   # 两指夹爪：True = 电机角度减小时张开
 
 
 @dataclass
@@ -143,8 +144,14 @@ class AppConfig:
     def angle_limits(self) -> Dict[int, Tuple[float, float]]:
         return {j.joint_id: (j.min_deg, j.max_deg) for j in self.joints}
 
+    @property
+    def gripper_limits(self) -> 'Tuple[float, float] | None':
+        """Allowed raw gripper motor angles for the active mode (None = no hard range)."""
+        return kinematics.gripper_motor_limits(
+            self.gripper.mode, self.gripper.two_finger_reversed)
+
     def apply_gripper_mode(self, mode: str) -> str:
-        """Apply ``'none'`` or ``'ps_cafr'`` mode to kinematics and J1-J4 limits."""
+        """Apply one of ``kinematics.GRIPPER_MODES`` to kinematics and J1-J4 limits."""
         norm = kinematics.set_gripper_mode(mode)
         self.gripper.mode = norm
         lims = kinematics.get_mode_motor_limits_dict(norm)

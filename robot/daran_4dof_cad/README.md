@@ -5,7 +5,7 @@
 | `daran_4dof_gripper.urdf` | 机械臂 + 两指齿轮夹爪 |
 | `daran_4dof_no_gripper.urdf` | 仅机械臂，TCP 在 J4 法兰中心 |
 | `dh_parameters.yaml` | 标准 DH、改进 DH、TCP、限位、夹爪参数 |
-| `meshes/` | 外观网格和凸包碰撞网格，单位 m |
+| `meshes/` | 外观网格和凸包碰撞网格，单位 m。外观网格未简化：臂体和 HSA 电机由 STEP 按 0.01 mm 弦差生成（电机只含外部可见零件），夹爪为原始 STL 的全部三角形 |
 | `assembled/daran_4dof_assembled.stl` | 整机单文件（含夹爪），零位姿态，单位 mm |
 | `assembled/daran_4dof_arm.step` | 整机装配体（HSA 电机，不含夹爪），零位姿态，可在 CAD 中编辑 |
 

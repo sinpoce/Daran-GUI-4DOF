@@ -1,0 +1,66 @@
+# Pushing a tag such as v1.3 builds the Windows EXE, checks it and publishes the release.
+# The release text is the message of the annotated tag.
+name: Windows release
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'
+
+      - name: Tag matches APP_VERSION
+        working-directory: source
+        run: |
+          $version = python -c "from arm_gui.version import APP_VERSION; print(APP_VERSION)"
+          if ("v$version" -ne "$env:GITHUB_REF_NAME") { throw "APP_VERSION is $version, tag is $env:GITHUB_REF_NAME" }
+
+      - name: Build
+        working-directory: source
+        run: |
+          cmd /c "build_exe.bat < nul"
+          if (-not (Test-Path dist\ArmGUI.exe)) { throw "dist\ArmGUI.exe was not built" }
+
+      - name: Check the 3D view
+        env:
+          PYTHONUTF8: '1'
+        run: python .github/check_3d_view.py
+
+      - name: Check that the EXE starts
+        working-directory: source
+        run: |
+          $files = pyi-archive_viewer -l dist\ArmGUI.exe | Out-String
+          foreach ($name in 'daran_4dof_two_finger.urdf', 'gripper_base_structure.stl', 'hsa40_stator.stl') {
+            if (-not $files.Contains($name)) { throw "$name is missing from the EXE" }
+          }
+          $shot = "$env:RUNNER_TEMP\main.png"
+          $app = Start-Process dist\ArmGUI.exe -PassThru -ArgumentList '--skip-deps', '--config', "$env:RUNNER_TEMP\config.json", '--screenshot', $shot
+          if (-not $app.WaitForExit(120000)) { $app.Kill(); throw 'The EXE did not finish within 2 minutes' }
+          if (-not (Test-Path $shot)) { throw 'The EXE did not show its main window' }
+          "::notice::EXE started on Windows, main window picture $((Get-Item $shot).Length) bytes"
+
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $exe = "ArmGUI-$env:GITHUB_REF_NAME-windows-x64.exe"
+          Move-Item source\dist\ArmGUI.exe $exe
+          git fetch --force origin "refs/tags/${env:GITHUB_REF_NAME}:refs/tags/$env:GITHUB_REF_NAME"
+          $notes = (git tag -l --format='%(contents)' $env:GITHUB_REF_NAME) -join "`n"
+          $notes += "`n`nSHA-256: ``$((Get-FileHash $exe).Hash)``"
+          Set-Content notes.md $notes -Encoding utf8
+          gh release create $env:GITHUB_REF_NAME $exe --verify-tag --title "Daran GUI 4DOF $env:GITHUB_REF_NAME" --notes-file notes.md

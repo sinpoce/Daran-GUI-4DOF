@@ -80,7 +80,7 @@ for _pdf in (os.path.join('target', 'strips_A4.pdf'),):
     if os.path.exists(os.path.join(ROOT, _p)):
         datas.append((_p, os.path.join('calibration', 'target')))
 
-# 双模式 URDF 模型与轻量化 STL 网格（~1.6MB）：供内置三维 URDF 预览使用
+# 各末端模式的 URDF 模型与 STL 网格（约 46MB，压缩后约 20MB）：供内置三维 URDF 预览使用
 _urdf_dir = 'urdf'
 if os.path.isdir(os.path.join(ROOT, _urdf_dir)):
     for _fn in os.listdir(os.path.join(ROOT, _urdf_dir)):
